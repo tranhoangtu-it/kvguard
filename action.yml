@@ -26,6 +26,7 @@ runs:
       shell: bash
       env:
         KVGUARD_VERSION: ${{ inputs.version }}
+        GH_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
         case "$(uname -s)-$(uname -m)" in
@@ -37,8 +38,20 @@ runs:
         esac
         tag="$KVGUARD_VERSION"
         if [ "$tag" = "latest" ]; then
-          tag=$(curl -fsSL https://api.github.com/repos/tranhoangtu-it/kvguard/releases/latest \
-            | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p')
+          redirect_url=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/tranhoangtu-it/kvguard/releases/latest || true)
+          tag="${redirect_url##*/}"
+          if [ -z "$tag" ] || [ "$tag" = "latest" ]; then
+            auth_args=()
+            if [ -n "${GH_TOKEN:-}" ]; then
+              auth_args=(-H "Authorization: Bearer $GH_TOKEN")
+            fi
+            tag=$(curl -fsSL "${auth_args[@]}" https://api.github.com/repos/tranhoangtu-it/kvguard/releases/latest \
+              | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p')
+          fi
+          if [ -z "$tag" ] || [ "$tag" = "latest" ]; then
+            echo "::error::Failed to resolve latest kvguard release tag"
+            exit 1
+          fi
         fi
         asset="kvguard-$tag-$target.tar.gz"
         base="https://github.com/tranhoangtu-it/kvguard/releases/download/$tag"
