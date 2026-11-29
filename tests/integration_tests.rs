@@ -852,5 +852,25 @@ fn test_heal_in_place_and_check_fail_on_heal() {
         .expect("check clean request after --in-place");
     assert_eq!(check_after.status.code(), Some(0));
 
+    let min_req_fail = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args(["check", req_path.to_str().unwrap(), "--min-requests", "2"])
+        .output()
+        .expect("check below --min-requests");
+    assert_eq!(min_req_fail.status.code(), Some(1));
+
+    let dirty_diff_path = tmp.join("dirty_diff.json");
+    std::fs::write(&dirty_diff_path, serde_json::to_vec_pretty(&turn1).unwrap()).unwrap();
+    let diff_fail_on_heal = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args([
+            "diff",
+            dirty_diff_path.to_str().unwrap(),
+            req_path.to_str().unwrap(),
+            "--heal",
+            "--fail-on-heal",
+        ])
+        .output()
+        .expect("diff --heal --fail-on-heal");
+    assert_eq!(diff_fail_on_heal.status.code(), Some(1));
+
     let _ = std::fs::remove_dir_all(&tmp);
 }

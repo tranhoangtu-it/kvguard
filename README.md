@@ -140,14 +140,14 @@ The defensible use of kvguard: catch cache regressions in code review, before th
 
 ```bash
 kvguard --record trace.jsonl -- my-agent run-scenario   # record once, commit the trace
-kvguard check trace.jsonl --fail-on-bust --max-busts 0 --min-hit-rate 0.95 --max-waste-usd 0.50
+kvguard check trace.jsonl --fail-on-bust --max-busts 0 --min-hit-rate 0.95 --min-requests 2 --max-waste-usd 0.50
 kvguard check trace.jsonl --heal --fail-on-heal               # fail if client needed runtime healing
 kvguard check trace.jsonl --model claude-sonnet --only-busts   # filter by model and show only busted turns
 kvguard check trace.jsonl --summary-only                # concise KPI summary and PASS/FAIL verdict without row tables
 kvguard check trace.jsonl --format json                 # machine-readable CI summary
 kvguard check trace.jsonl --format sarif -o kvguard.sarif
 kvguard check trace.jsonl --format junit -o kvguard.xml
-kvguard diff turn1.json turn2.json --fail-on-bust --max-waste-usd 0.05 --format markdown
+kvguard diff turn1.json turn2.json --heal --fail-on-heal --fail-on-bust --max-waste-usd 0.05 --format markdown
 kvguard diff turn1.json turn2.json --format sarif -o diff.sarif
 kvguard heal turn2.json --check -o turn2.healed.json     # canonicalize tools/schemas/headers offline (exit 1 if changes needed)
 kvguard heal turn2.json --in-place                       # rewrite standalone request JSON in place only when changes are needed

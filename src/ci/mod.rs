@@ -29,6 +29,8 @@ pub enum ReportFormat {
 pub struct CheckOptions {
     pub inputs: Vec<String>,
     pub min_hit_rate: Option<f64>,
+    /// Fail when fewer than N requests are analyzed.
+    pub min_requests: Option<usize>,
     pub fail_on_bust: bool,
     /// Fail when total prefix busts exceed this count.
     pub max_busts: Option<usize>,
@@ -127,10 +129,11 @@ impl CheckReport {
         let healed = opts.fail_on_heal && self.healed_requests() > 0;
         let over_busts = opts.max_busts.is_some_and(|max| self.busts() > max);
         let below = opts.min_hit_rate.is_some_and(|min| self.reuse_rate() < min);
+        let too_few = opts.min_requests.is_some_and(|min| self.rows.len() < min);
         let over_budget = opts
             .max_waste_usd
             .is_some_and(|max| self.total_waste_usd() > max);
-        u8::from(busted || healed || over_busts || below || over_budget)
+        u8::from(busted || healed || over_busts || below || too_few || over_budget)
     }
 }
 
@@ -337,6 +340,11 @@ pub struct DiffOutcome {
 }
 
 impl DiffOutcome {
+    /// Returns true when `--heal` modified either payload.
+    pub fn requires_heal(&self) -> bool {
+        !self.heal_actions.is_empty()
+    }
+
     /// Returns true when a bust occurred and estimated 5-minute waste exceeds `max_waste_usd`.
     pub fn exceeds_waste_budget(&self, max_waste_usd: Option<f64>) -> bool {
         self.busted && max_waste_usd.is_some_and(|max| self.est_waste_5m_usd.unwrap_or(0.0) > max)
@@ -739,6 +747,7 @@ pub fn render_json(report: &CheckReport, opts: &CheckOptions) -> String {
     let exit_code = report.exit_code(opts);
     let doc = json!({
         "requests": report.rows.len(),
+        "min_requests": opts.min_requests,
         "busts": report.busts(),
         "healed": report.healed_requests(),
         "max_busts": opts.max_busts,
@@ -1017,6 +1026,12 @@ fn result_line(report: &CheckReport, opts: &CheckOptions) -> String {
             "prefix reuse {:.1}% below --min-hit-rate {:.1}%",
             report.reuse_rate() * 100.0,
             min * 100.0
+        ));
+    }
+    if let Some(min) = opts.min_requests.filter(|min| report.rows.len() < *min) {
+        reasons.push(format!(
+            "only {} request(s) analyzed, below --min-requests {min}",
+            report.rows.len()
         ));
     }
     let total_waste = report.total_waste_usd();
@@ -1482,5 +1497,33 @@ mod tests {
         let doc: Value = serde_json::from_str(&render_json(&report, &opts)).unwrap();
         assert_eq!(doc["healed"], 1);
         assert_eq!(doc["passed"], false);
+
+        let too_few_opts = CheckOptions {
+            min_requests: Some(5),
+            ..CheckOptions::default()
+        };
+        assert_eq!(report.exit_code(&too_few_opts), 1);
+        assert!(render_markdown(&report, &too_few_opts).contains("--min-requests 5"));
+        let too_few_json: Value =
+            serde_json::from_str(&render_json(&report, &too_few_opts)).unwrap();
+        assert_eq!(too_few_json["min_requests"], 5);
+        assert_eq!(too_few_json["passed"], false);
+
+        let diff_healed = DiffOutcome {
+            verdict: "healed",
+            busted: false,
+            parent_source: "a.json".into(),
+            current_source: "b.json".into(),
+            api: ApiKind::OpenAiChat,
+            model: "o3-mini".into(),
+            heal_actions: vec!["sort tools".into()],
+            est_prompt_tokens: 100,
+            est_reused_tokens: 100,
+            parent_tokens: 100,
+            est_waste_5m_usd: None,
+            est_waste_1h_usd: None,
+            diagnosis: None,
+        };
+        assert!(diff_healed.requires_heal());
     }
 }

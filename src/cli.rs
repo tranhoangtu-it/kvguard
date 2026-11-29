@@ -120,6 +120,9 @@ pub struct DiffArgs {
     /// Exit 1 when the prefix breaks between BEFORE and AFTER.
     #[arg(long)]
     pub fail_on_bust: bool,
+    /// Exit 1 when `--heal` rewrote any part of BEFORE or AFTER.
+    #[arg(long)]
+    pub fail_on_heal: bool,
     /// Exit 1 when estimated 5m bust waste exceeds this USD threshold.
     #[arg(long)]
     pub max_waste_usd: Option<f64>,
@@ -294,6 +297,9 @@ pub struct CheckArgs {
     /// Fail when the estimated prefix reuse rate drops below this value (0.0–1.0).
     #[arg(long)]
     pub min_hit_rate: Option<f64>,
+    /// Fail when fewer than N requests are analyzed (prevents empty/single-turn CI passes).
+    #[arg(long, value_name = "N")]
+    pub min_requests: Option<usize>,
     /// Fail when any request breaks its parent's prefix.
     #[arg(long)]
     pub fail_on_bust: bool,
@@ -342,6 +348,7 @@ impl CheckArgs {
         CheckOptions {
             inputs: self.files.clone(),
             min_hit_rate: self.min_hit_rate,
+            min_requests: self.min_requests,
             fail_on_bust: self.fail_on_bust,
             max_busts: self.max_busts,
             max_waste_usd: self.max_waste_usd,

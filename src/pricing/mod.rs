@@ -103,7 +103,10 @@ const PRICE_TABLE: &[(&str, Price)] = &[
     ("gpt-4o-mini", openai(0.15, 0.075)),
     ("gpt-4o", openai(2.5, 1.25)),
     ("o4-mini", openai(1.1, 0.275)),
+    ("o3-mini", openai(1.1, 0.55)),
     ("o3", openai(2.0, 0.5)),
+    ("o1-mini", openai(1.1, 0.55)),
+    ("o1", openai(15.0, 7.5)),
     ("gemini-2.5-pro", openai(1.25, 0.3125)),
     ("gemini-2.5-flash-lite", openai(0.10, 0.025)),
     ("gemini-2.5-flash", openai(0.3, 0.075)),
@@ -215,6 +218,10 @@ mod tests {
         assert_eq!(price_for("grok-3-mini").unwrap().cache_read, 0.075);
         assert_eq!(price_for("grok-3").unwrap().input, 3.0);
         assert_eq!(price_for("grok-3").unwrap().cache_read, 0.75);
+        assert_eq!(price_for("o3-mini").unwrap().input, 1.1);
+        assert_eq!(price_for("o3-mini").unwrap().cache_read, 0.55);
+        assert_eq!(price_for("o1").unwrap().input, 15.0);
+        assert_eq!(price_for("o1").unwrap().cache_read, 7.5);
         assert!(price_for("qwen3-coder-30b").is_none());
     }
 

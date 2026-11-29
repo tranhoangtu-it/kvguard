@@ -79,6 +79,7 @@ async fn dispatch(cli: Cli) -> Result<ExitCode> {
             };
             write_or_print(args.output.as_deref(), &rendered)?;
             if (args.fail_on_bust && outcome.busted)
+                || (args.fail_on_heal && outcome.requires_heal())
                 || outcome.exceeds_waste_budget(args.max_waste_usd)
             {
                 Ok(ExitCode::from(1))
