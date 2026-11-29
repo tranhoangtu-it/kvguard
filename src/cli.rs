@@ -4,6 +4,7 @@
 //! kvguard [OPTIONS] -- <COMMAND> [ARGS...]   wrap a command (sidecar proxy, summary on exit)
 //! kvguard [OPTIONS]                          standalone proxy + live TUI
 //! kvguard check <FILES>...                   offline CI gate (alias: ci)
+//! kvguard diff <BEFORE> <AFTER>              offline two-request prefix diff
 //! kvguard attach                             live TUI for a running wrapper
 //! ```
 
@@ -45,6 +46,51 @@ pub enum Command {
     Status(StatusArgs),
     /// Inspect built-in provider cache pricing tables or estimate turn costs.
     Prices(PricesArgs),
+    /// Compare two request payloads offline and pinpoint any KV cache prefix bust.
+    Diff(DiffArgs),
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct DiffArgs {
+    /// Baseline (earlier) request file: `.json` or `.jsonl` (supports `file.jsonl:LINE`).
+    #[arg(value_name = "BEFORE")]
+    pub parent: String,
+    /// Follow-up (newer) request file: `.json` or `.jsonl` (supports `file.jsonl:LINE`).
+    #[arg(value_name = "AFTER")]
+    pub current: String,
+    /// Apply safe heal rules before diffing (simulates `kvguard --heal`).
+    #[arg(long)]
+    pub heal: bool,
+    /// Force the API format instead of inferring it from each request.
+    #[arg(long, value_enum)]
+    pub api: Option<ApiKind>,
+    /// Chat template to verify rendered prompts for local models.
+    #[arg(long)]
+    pub chat_template: Option<PathBuf>,
+    /// JSON file overriding list prices (same format as the proxy's `--prices`).
+    #[arg(long)]
+    pub prices: Option<PathBuf>,
+    /// Exit 1 when the prefix breaks between BEFORE and AFTER.
+    #[arg(long)]
+    pub fail_on_bust: bool,
+    /// Output machine-readable JSON.
+    #[arg(long)]
+    pub json: bool,
+    #[command(flatten)]
+    pub heal_rules: HealArgs,
+}
+
+impl DiffArgs {
+    pub fn to_options(&self) -> crate::ci::DiffOptions {
+        crate::ci::DiffOptions {
+            parent: self.parent.clone(),
+            current: self.current.clone(),
+            heal: self.heal,
+            heal_options: self.heal_rules.options(),
+            api: self.api,
+            chat_template: self.chat_template.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Args)]
@@ -265,5 +311,27 @@ mod tests {
         assert!(args.fail_on_bust);
         assert_eq!(args.format, ReportFormat::Sarif);
         assert_eq!(args.output, Some(PathBuf::from("kvguard.sarif")));
+    }
+
+    #[test]
+    fn parses_diff_subcommand() {
+        let cli = Cli::try_parse_from([
+            "kvguard",
+            "diff",
+            "trace.jsonl:1",
+            "trace.jsonl:2",
+            "--heal",
+            "--fail-on-bust",
+            "--json",
+        ])
+        .expect("parse");
+        let Some(Command::Diff(args)) = cli.command else {
+            panic!("expected diff");
+        };
+        assert_eq!(args.parent, "trace.jsonl:1");
+        assert_eq!(args.current, "trace.jsonl:2");
+        assert!(args.heal);
+        assert!(args.fail_on_bust);
+        assert!(args.json);
     }
 }

@@ -69,6 +69,22 @@ async fn dispatch(cli: Cli) -> Result<ExitCode> {
             print_prices(args)?;
             Ok(ExitCode::SUCCESS)
         }
+        Some(Command::Diff(args)) => {
+            if let Some(prices) = &args.prices {
+                kvguard::pricing::load_overrides(prices)?;
+            }
+            let outcome = ci::run_diff(&args.to_options())?;
+            if args.json {
+                println!("{}", ci::render_diff_json(&outcome));
+            } else {
+                print!("{}", ci::render_diff_human(&outcome));
+            }
+            if args.fail_on_bust && outcome.busted {
+                Ok(ExitCode::from(1))
+            } else {
+                Ok(ExitCode::SUCCESS)
+            }
+        }
         None if !cli.wrapped.is_empty() => wrapper::run(&cli.proxy, &cli.wrapped).await,
         None => standalone(&cli.proxy).await.map(|()| ExitCode::SUCCESS),
     }

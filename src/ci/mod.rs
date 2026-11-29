@@ -197,6 +197,224 @@ fn load_inputs(patterns: &[String], api_override: Option<ApiKind>) -> Result<Vec
     Ok(inputs)
 }
 
+/// Options for `kvguard diff <BEFORE> <AFTER>`.
+#[derive(Debug, Clone, Default)]
+pub struct DiffOptions {
+    pub parent: String,
+    pub current: String,
+    pub heal: bool,
+    pub heal_options: HealOptions,
+    pub api: Option<ApiKind>,
+    pub chat_template: Option<PathBuf>,
+}
+
+/// Result of comparing two requests offline via `kvguard diff`.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct DiffOutcome {
+    pub verdict: &'static str,
+    pub busted: bool,
+    pub parent_source: String,
+    pub current_source: String,
+    pub api: ApiKind,
+    pub model: String,
+    pub heal_actions: Vec<String>,
+    pub est_prompt_tokens: u64,
+    pub est_reused_tokens: u64,
+    pub parent_tokens: u64,
+    pub est_waste_5m_usd: Option<f64>,
+    pub est_waste_1h_usd: Option<f64>,
+    pub diagnosis: Option<Diagnosis>,
+}
+
+/// Compare two request payloads offline and diagnose any cache-prefix divergence.
+pub fn run_diff(opts: &DiffOptions) -> Result<DiffOutcome> {
+    let parent_in = load_single_input(&opts.parent, opts.api)?;
+    let curr_in = load_single_input(&opts.current, opts.api)?;
+    let jinja = opts
+        .chat_template
+        .as_deref()
+        .map(JinjaVerifier::from_path)
+        .transpose()?;
+
+    let healer = Healer::new();
+    let mut parent_body = parent_in.body;
+    let mut curr_body = curr_in.body;
+    let mut heal_actions = Vec::new();
+    if opts.heal {
+        let p_acts = healer.apply_prefix_rules(
+            parent_in.api,
+            Backend::LocalGeneric,
+            &mut parent_body,
+            &opts.heal_options,
+        );
+        let c_acts = healer.apply_prefix_rules(
+            curr_in.api,
+            Backend::LocalGeneric,
+            &mut curr_body,
+            &opts.heal_options,
+        );
+        for act in p_acts.into_iter().chain(c_acts) {
+            if !heal_actions.contains(&act) {
+                heal_actions.push(act);
+            }
+        }
+    }
+
+    let parent_snap = Snapshot::new(parent_in.api, Arc::new(parent_body));
+    let curr_snap = Snapshot::new(curr_in.api, Arc::new(curr_body));
+    let analysis = analyze(Some(&parent_snap), &curr_snap, jinja.as_ref());
+    let parent_tokens = match &analysis.diagnosis {
+        Some(d) => d.parent_tokens as u64,
+        None => analysis.est_reused_tokens,
+    };
+    let (est_waste_5m_usd, est_waste_1h_usd) = match (
+        &analysis.diagnosis,
+        crate::pricing::price_for(&curr_snap.model),
+    ) {
+        (Some(d), Some(price)) => (
+            Some(crate::pricing::wasted_usd(
+                price,
+                d.invalidated_tokens as u64,
+                false,
+            )),
+            Some(crate::pricing::wasted_usd(
+                price,
+                d.invalidated_tokens as u64,
+                true,
+            )),
+        ),
+        _ => (None, None),
+    };
+    let busted = analysis.diagnosis.is_some();
+    let verdict = if busted {
+        "bust"
+    } else if !heal_actions.is_empty() {
+        "healed"
+    } else {
+        "hit"
+    };
+
+    Ok(DiffOutcome {
+        verdict,
+        busted,
+        parent_source: parent_in.source,
+        current_source: curr_in.source,
+        api: curr_in.api,
+        model: curr_snap.model,
+        heal_actions,
+        est_prompt_tokens: analysis.est_prompt_tokens,
+        est_reused_tokens: analysis.est_reused_tokens,
+        parent_tokens,
+        est_waste_5m_usd,
+        est_waste_1h_usd,
+        diagnosis: analysis.diagnosis,
+    })
+}
+
+/// Format a human-readable report for `kvguard diff`.
+pub fn render_diff_human(outcome: &DiffOutcome) -> String {
+    let mut out = String::new();
+    let badge = match outcome.verdict {
+        "bust" => "❌ BUST",
+        "healed" => "⚡ HEALED",
+        _ => "✅ HIT",
+    };
+    let _ = writeln!(
+        out,
+        "{badge} — {} -> {}",
+        outcome.parent_source, outcome.current_source
+    );
+    let _ = writeln!(
+        out,
+        "Model: {} | Reused prefix: {} / {} tokens | Total prompt: {} tokens",
+        if outcome.model.is_empty() {
+            "(unknown)"
+        } else {
+            &outcome.model
+        },
+        outcome.est_reused_tokens,
+        outcome.parent_tokens,
+        outcome.est_prompt_tokens,
+    );
+    if !outcome.heal_actions.is_empty() {
+        let _ = writeln!(out, "Healed: {}", outcome.heal_actions.join(", "));
+    }
+    if let Some(d) = &outcome.diagnosis {
+        let _ = writeln!(
+            out,
+            "Cause : {} at `{}` (token ~#{}; {} invalidated)",
+            d.kind.label(),
+            d.json_path,
+            d.divergence_token,
+            d.invalidated_tokens,
+        );
+        let _ = writeln!(out, "- Before: {}", single_line(&d.old_value));
+        let _ = writeln!(out, "+ After : {}", single_line(&d.new_value));
+        if let (Some(w5), Some(w1h)) = (outcome.est_waste_5m_usd, outcome.est_waste_1h_usd) {
+            let _ = writeln!(
+                out,
+                "Est. bust waste: ${w5:.4} (5m write) | ${w1h:.4} (1h write)",
+            );
+        }
+    }
+    out
+}
+
+/// Format a machine-readable JSON report for `kvguard diff --json`.
+pub fn render_diff_json(outcome: &DiffOutcome) -> String {
+    serde_json::to_string_pretty(outcome).expect("DiffOutcome serializes")
+}
+
+fn load_single_input(spec: &str, api_override: Option<ApiKind>) -> Result<Input> {
+    let (file_str, line_opt) = split_source_location(spec);
+    let path = Path::new(file_str);
+    if !path.is_file() {
+        bail!("{file_str} is not a file");
+    }
+    let raw = std::fs::read_to_string(path)
+        .with_context(|| format!("failed to read {}", path.display()))?;
+    let name = path.file_name().map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    );
+
+    if let Some(target_line) = line_opt {
+        let line = raw.lines().nth(target_line - 1).ok_or_else(|| {
+            anyhow::anyhow!("{}: line {} out of range", path.display(), target_line)
+        })?;
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            bail!("{}: line {} is empty", path.display(), target_line);
+        }
+        let value: Value = serde_json::from_str(trimmed)
+            .with_context(|| format!("{}:{} is not valid JSON", path.display(), target_line))?;
+        return Ok(to_input(
+            format!("{name}:{target_line}"),
+            value,
+            api_override,
+        ));
+    }
+
+    let is_jsonl = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("jsonl"));
+    if is_jsonl {
+        for (idx, line) in raw.lines().enumerate() {
+            if line.trim().is_empty() {
+                continue;
+            }
+            let value: Value = serde_json::from_str(line)
+                .with_context(|| format!("{}:{} is not valid JSON", path.display(), idx + 1))?;
+            return Ok(to_input(format!("{name}:{}", idx + 1), value, api_override));
+        }
+        bail!("no JSON entries found in {}", path.display());
+    }
+
+    let value: Value = serde_json::from_str(&raw)
+        .with_context(|| format!("{} is not valid JSON", path.display()))?;
+    Ok(to_input(name, value, api_override))
+}
+
 /// Accept either a bare request body or a `{"path": ..., "request": {...}}` record.
 fn to_input(source: String, value: Value, api_override: Option<ApiKind>) -> Input {
     let path_api = value
@@ -652,5 +870,61 @@ mod tests {
             xml_escape("a&b<c>\"d\"'e'"),
             "a&amp;b&lt;c&gt;&quot;d&quot;&apos;e&apos;"
         );
+    }
+
+    #[test]
+    fn run_diff_detects_bust_heals_and_supports_jsonl_line_selectors() {
+        let trace = std::env::temp_dir().join(format!("kvguard-diff-{}.jsonl", std::process::id()));
+        let turn1 = json!({
+            "model": "claude-sonnet-4-5",
+            "system": "You are helpful.",
+            "tools": [
+                {"name": "beta", "description": "b", "input_schema": {"type": "object"}},
+                {"name": "alpha", "description": "a", "input_schema": {"type": "object"}}
+            ],
+            "messages": [{"role": "user", "content": "Hello"}]
+        });
+        let turn2_shuffled = json!({
+            "model": "claude-sonnet-4-5",
+            "system": "You are helpful.",
+            "tools": [
+                {"name": "alpha", "description": "a", "input_schema": {"type": "object"}},
+                {"name": "beta", "description": "b", "input_schema": {"type": "object"}}
+            ],
+            "messages": [
+                {"role": "user", "content": "Hello"},
+                {"role": "assistant", "content": "Hi"},
+                {"role": "user", "content": "Next"}
+            ]
+        });
+        let contents = format!("{turn1}\n{turn2_shuffled}\n");
+        std::fs::write(&trace, contents).expect("write trace");
+
+        let spec1 = format!("{}:1", trace.display());
+        let spec2 = format!("{}:2", trace.display());
+
+        let busted = run_diff(&DiffOptions {
+            parent: spec1.clone(),
+            current: spec2.clone(),
+            ..DiffOptions::default()
+        })
+        .expect("diff bust");
+        assert!(busted.busted);
+        assert_eq!(busted.verdict, "bust");
+        assert!(render_diff_human(&busted).contains("BUST"));
+        let parsed: Value = serde_json::from_str(&render_diff_json(&busted)).expect("json");
+        assert_eq!(parsed["verdict"], "bust");
+
+        let healed = run_diff(&DiffOptions {
+            parent: spec1,
+            current: spec2,
+            heal: true,
+            ..DiffOptions::default()
+        })
+        .expect("diff heal");
+        assert!(!healed.busted);
+        assert_eq!(healed.verdict, "healed");
+        assert!(!healed.heal_actions.is_empty());
+        let _ = std::fs::remove_file(&trace);
     }
 }
