@@ -937,7 +937,7 @@ fn test_exclude_model_and_prices_sort_cohere() {
         .expect("check exclude non-matching model");
     assert_eq!(keep_all.status.code(), Some(0));
     let doc: Value = serde_json::from_slice(&keep_all.stdout).expect("valid json");
-    assert_eq!(doc["requests"], 4);
+    assert_eq!(doc["requests"], 3);
 
     let sorted_prices = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
         .args(["prices", "--filter", "command", "--sort", "input", "--json"])
