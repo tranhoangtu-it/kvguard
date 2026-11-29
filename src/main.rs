@@ -8,8 +8,12 @@ use std::time::Duration;
 use anyhow::Result;
 use clap::Parser;
 
-use kvguard::cli::{Cli, Command, ProxyArgs, StatusArgs};
+use kvguard::cli::{Cli, Command, PricesArgs, ProxyArgs, StatusArgs};
 use kvguard::monitor::{Monitor, TurnStatus, render_status_line};
+use kvguard::pricing::{
+    active_overrides, builtin_table, min_cacheable_tokens, price_for, saved_usd, wasted_usd,
+    write_rate,
+};
 use kvguard::proxy::{self, AppState};
 use kvguard::{ci, tui, wrapper};
 
@@ -44,6 +48,7 @@ async fn dispatch(cli: Cli) -> Result<ExitCode> {
                 ci::ReportFormat::Markdown => ci::render_markdown(&report, &opts),
                 ci::ReportFormat::Json => ci::render_json(&report, &opts),
                 ci::ReportFormat::Sarif => ci::render_sarif(&report, &opts),
+                ci::ReportFormat::Junit => ci::render_junit(&report, &opts),
             };
             if let Some(out_path) = &args.output {
                 if let Some(parent) = out_path.parent().filter(|p| !p.as_os_str().is_empty()) {
@@ -60,6 +65,10 @@ async fn dispatch(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Some(Command::Status(args)) => status(args).await,
+        Some(Command::Prices(args)) => {
+            print_prices(args)?;
+            Ok(ExitCode::SUCCESS)
+        }
         None if !cli.wrapped.is_empty() => wrapper::run(&cli.proxy, &cli.wrapped).await,
         None => standalone(&cli.proxy).await.map(|()| ExitCode::SUCCESS),
     }
@@ -76,6 +85,99 @@ async fn status(args: StatusArgs) -> Result<ExitCode> {
         Err(err) => anyhow::bail!("no kvguard proxy at {url}: {err:#}"),
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn print_prices(args: PricesArgs) -> Result<()> {
+    use std::fmt::Write as _;
+
+    if let Some(prices) = &args.prices {
+        kvguard::pricing::load_overrides(prices)?;
+    }
+
+    if let Some(model) = args.model.as_deref() {
+        let price = price_for(model)
+            .ok_or_else(|| anyhow::anyhow!("unknown model pricing for {model:?}"))?;
+        let min_tok = min_cacheable_tokens(model);
+        let write_1h = write_rate(price, true);
+        let save = saved_usd(price, args.tokens);
+        let waste_5m = wasted_usd(price, args.tokens, false);
+        let waste_1h = wasted_usd(price, args.tokens, true);
+        if args.json {
+            let doc = serde_json::json!({
+                "model": model,
+                "tokens": args.tokens,
+                "min_cacheable_tokens": min_tok,
+                "price": price,
+                "write_1h": write_1h,
+                "est_saved_usd": save,
+                "est_waste_5m_usd": waste_5m,
+                "est_waste_1h_usd": waste_1h,
+            });
+            println!("{}", serde_json::to_string_pretty(&doc)?);
+        } else {
+            println!("Model            : {model}");
+            println!("Input ($/1M)     : ${:.4}", price.input);
+            println!("Write 5m ($/1M)  : ${:.4}", price.cache_write);
+            println!("Write 1h ($/1M)  : ${:.4}", write_1h);
+            println!("Cache Read ($/1M): ${:.4}", price.cache_read);
+            println!("Min Cacheable    : {min_tok} tokens");
+            println!(
+                "Estimate @ {} tok: saved ${save:.4} | 5m bust waste ${waste_5m:.4} | 1h bust waste ${waste_1h:.4}",
+                args.tokens
+            );
+        }
+        return Ok(());
+    }
+
+    let mut entries: Vec<(&str, kvguard::pricing::Price, bool)> = Vec::new();
+    if let Some(overrides) = active_overrides() {
+        for (pattern, price) in overrides {
+            entries.push((pattern.as_str(), *price, true));
+        }
+    }
+    for (pattern, price) in builtin_table() {
+        entries.push((pattern, *price, false));
+    }
+
+    if args.json {
+        let rows: Vec<serde_json::Value> = entries
+            .iter()
+            .map(|(pattern, price, is_override)| {
+                serde_json::json!({
+                    "pattern": pattern,
+                    "override": is_override,
+                    "input": price.input,
+                    "cache_write": price.cache_write,
+                    "write_1h": write_rate(*price, true),
+                    "cache_read": price.cache_read,
+                    "min_cacheable_tokens": min_cacheable_tokens(pattern),
+                })
+            })
+            .collect();
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({ "models": rows }))?
+        );
+    } else {
+        let mut out = String::from(
+            "| pattern | source | input ($/1M) | write 5m ($/1M) | write 1h ($/1M) | read ($/1M) | min tokens |\n\
+             |---|---|---:|---:|---:|---:|---:|\n",
+        );
+        for (pattern, price, is_override) in entries {
+            let src = if is_override { "override" } else { "builtin" };
+            let _ = writeln!(
+                out,
+                "| `{pattern}` | {src} | {:.4} | {:.4} | {:.4} | {:.4} | {} |",
+                price.input,
+                price.cache_write,
+                write_rate(price, true),
+                price.cache_read,
+                min_cacheable_tokens(pattern),
+            );
+        }
+        print!("{out}");
+    }
+    Ok(())
 }
 
 /// Proxy + full-screen TUI (or line output with `--no-tui`) until the user quits.

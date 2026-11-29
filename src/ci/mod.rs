@@ -21,6 +21,7 @@ pub enum ReportFormat {
     Markdown,
     Json,
     Sarif,
+    Junit,
 }
 
 /// Options of a check run.
@@ -406,6 +407,78 @@ pub fn render_sarif(report: &CheckReport, opts: &CheckOptions) -> String {
     rendered
 }
 
+/// JUnit XML report for CI test-result dashboards (`kvguard check --format junit`).
+pub fn render_junit(report: &CheckReport, _opts: &CheckOptions) -> String {
+    let mut out = String::new();
+    let failures = report.busts();
+    out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+    let _ = writeln!(
+        out,
+        "<testsuites tests=\"{}\" failures=\"{failures}\">",
+        report.rows.len()
+    );
+    let _ = writeln!(
+        out,
+        "  <testsuite name=\"kvguard.check\" tests=\"{}\" failures=\"{failures}\">",
+        report.rows.len()
+    );
+    for row in &report.rows {
+        let name = format!("#{} {}", row.index, row.source);
+        if row.is_bust() {
+            let (kind, msg) = match &row.diagnosis {
+                Some(d) => (
+                    d.kind.label().to_string(),
+                    format!(
+                        "{} at {} (~{} tokens invalidated)",
+                        d.kind.label(),
+                        d.json_path,
+                        d.invalidated_tokens
+                    ),
+                ),
+                None => (
+                    "prefix_mutation".to_string(),
+                    format!("prompt prefix mutated in {} ({})", row.branch, row.source),
+                ),
+            };
+            let _ = writeln!(
+                out,
+                "    <testcase name=\"{}\" classname=\"kvguard.check\">",
+                xml_escape(&name)
+            );
+            let _ = writeln!(
+                out,
+                "      <failure type=\"{}\" message=\"{}\"/>",
+                xml_escape(&kind),
+                xml_escape(&msg)
+            );
+            out.push_str("    </testcase>\n");
+        } else {
+            let _ = writeln!(
+                out,
+                "    <testcase name=\"{}\" classname=\"kvguard.check\"/>",
+                xml_escape(&name)
+            );
+        }
+    }
+    out.push_str("  </testsuite>\n</testsuites>\n");
+    out
+}
+
+fn xml_escape(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
 fn split_source_location(source: &str) -> (&str, Option<usize>) {
     if let Some((uri, line_str)) = source.rsplit_once(':')
         && let Ok(line) = line_str.parse::<usize>()
@@ -562,6 +635,22 @@ mod tests {
         assert_eq!(
             sarif_doc["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["region"]["startLine"],
             2
+        );
+
+        let junit = render_junit(&report, &opts);
+        assert!(junit.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"));
+        assert!(junit.contains("tests=\"2\" failures=\"1\""));
+        assert!(
+            junit.contains("<testcase name=\"#1 trace.jsonl:1\" classname=\"kvguard.check\"/>")
+        );
+        assert!(junit.contains("<failure type=\"history message mutated\""));
+    }
+
+    #[test]
+    fn junit_renderer_escapes_xml_special_chars() {
+        assert_eq!(
+            xml_escape("a&b<c>\"d\"'e'"),
+            "a&amp;b&lt;c&gt;&quot;d&quot;&apos;e&apos;"
         );
     }
 }

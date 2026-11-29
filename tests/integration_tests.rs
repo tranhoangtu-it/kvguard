@@ -692,4 +692,27 @@ fn test_ci_gate_exit_code() {
     let sarif_doc: Value = serde_json::from_slice(&sarif_bytes).expect("valid sarif");
     assert_eq!(sarif_doc["version"], "2.1.0");
     assert_eq!(sarif_doc["runs"][0]["results"][0]["ruleId"], "KVGUARD001");
+
+    let junit_out = run(&[
+        dir.join("turn-*.json").display().to_string(),
+        "--format".into(),
+        "junit".into(),
+        "--fail-on-bust".into(),
+    ]);
+    assert_eq!(junit_out.status.code(), Some(1));
+    let junit_str = String::from_utf8_lossy(&junit_out.stdout);
+    assert!(junit_str.contains("failures=\"1\""), "{junit_str}");
+    assert!(
+        junit_str.contains("<failure type=\"history message mutated\""),
+        "{junit_str}"
+    );
+
+    let prices_out = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args(["prices", "--model", "gemini-2.5-flash-lite", "--json"])
+        .output()
+        .expect("run kvguard prices");
+    assert_eq!(prices_out.status.code(), Some(0));
+    let prices_doc: Value = serde_json::from_slice(&prices_out.stdout).expect("valid prices json");
+    assert_eq!(prices_doc["model"], "gemini-2.5-flash-lite");
+    assert_eq!(prices_doc["price"]["input"], 0.10);
 }

@@ -143,6 +143,8 @@ kvguard --record trace.jsonl -- my-agent run-scenario   # record once, commit th
 kvguard check trace.jsonl --fail-on-bust --min-hit-rate 0.95
 kvguard check trace.jsonl --format json                 # machine-readable CI summary
 kvguard check trace.jsonl --format sarif -o kvguard.sarif
+kvguard check trace.jsonl --format junit -o kvguard.xml
+kvguard prices --model claude-sonnet-4-5 --json         # inspect cache pricing & bust costs
 ```
 
 Or with the GitHub Action:

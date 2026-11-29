@@ -30,7 +30,7 @@ pub fn load_overrides(path: &Path) -> Result<usize> {
 }
 
 /// Per-million-token input prices.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Price {
     pub input: f64,
     /// Price of writing a token into the cache (Anthropic charges a premium; OpenAI does not).
@@ -98,6 +98,16 @@ pub fn price_for(model: &str) -> Option<Price> {
         .iter()
         .find(|(pattern, _)| model.contains(pattern))
         .map(|(_, price)| *price)
+}
+
+/// Built-in model substring pricing table (most specific pattern first).
+pub fn builtin_table() -> &'static [(&'static str, Price)] {
+    PRICE_TABLE
+}
+
+/// Active `--prices` overrides if loaded.
+pub fn active_overrides() -> Option<&'static [(String, Price)]> {
+    OVERRIDES.get().map(Vec::as_slice)
 }
 
 /// Anthropic bills 1-hour cache writes at 2× input instead of 1.25× for the 5-minute TTL.

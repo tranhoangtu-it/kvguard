@@ -43,6 +43,24 @@ pub enum Command {
     Attach(AttachArgs),
     /// Print a running proxy's totals (`--line` for shell prompts and editor status lines).
     Status(StatusArgs),
+    /// Inspect built-in provider cache pricing tables or estimate turn costs.
+    Prices(PricesArgs),
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct PricesArgs {
+    /// Inspect pricing and cache waste estimates for a single model ID.
+    #[arg(long)]
+    pub model: Option<String>,
+    /// Token count used when estimating USD savings/waste (default: 1,000,000).
+    #[arg(long, default_value_t = 1_000_000)]
+    pub tokens: u64,
+    /// JSON file overriding list prices (same format as the proxy's `--prices`).
+    #[arg(long)]
+    pub prices: Option<PathBuf>,
+    /// Output machine-readable JSON.
+    #[arg(long)]
+    pub json: bool,
 }
 
 #[derive(Debug, Clone, Args)]
@@ -169,7 +187,7 @@ pub struct CheckArgs {
     /// JSON file overriding list prices (same format as the proxy's `--prices`).
     #[arg(long)]
     pub prices: Option<PathBuf>,
-    /// Output report format (`markdown`, `json`, or `sarif`).
+    /// Output report format (`markdown`, `json`, `sarif`, or `junit`).
     #[arg(long, value_enum, default_value_t = ReportFormat::Markdown)]
     pub format: ReportFormat,
     /// Write the report to this file instead of stdout.
