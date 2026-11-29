@@ -294,9 +294,15 @@ pub struct CheckArgs {
     /// Fail when any request breaks its parent's prefix.
     #[arg(long)]
     pub fail_on_bust: bool,
+    /// Fail when total prefix busts exceed this count.
+    #[arg(long, value_name = "N")]
+    pub max_busts: Option<usize>,
     /// Fail when total estimated bust waste exceeds this USD threshold.
     #[arg(long)]
     pub max_waste_usd: Option<f64>,
+    /// Only analyze requests whose model ID matches this case-insensitive substring.
+    #[arg(long, value_name = "PATTERN")]
+    pub model: Option<String>,
     /// Only list busted turns in Markdown/JSON rows while preserving overall summary totals.
     #[arg(long)]
     pub only_busts: bool,
@@ -331,7 +337,9 @@ impl CheckArgs {
             inputs: self.files.clone(),
             min_hit_rate: self.min_hit_rate,
             fail_on_bust: self.fail_on_bust,
+            max_busts: self.max_busts,
             max_waste_usd: self.max_waste_usd,
+            model: self.model.clone(),
             only_busts: self.only_busts,
             summary_only: self.summary_only,
             heal: self.heal,

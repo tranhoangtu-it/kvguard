@@ -30,8 +30,12 @@ pub struct CheckOptions {
     pub inputs: Vec<String>,
     pub min_hit_rate: Option<f64>,
     pub fail_on_bust: bool,
+    /// Fail when total prefix busts exceed this count.
+    pub max_busts: Option<usize>,
     /// Fail when total estimated bust waste across the check exceeds this USD threshold.
     pub max_waste_usd: Option<f64>,
+    /// Only analyze requests whose model ID matches this case-insensitive substring.
+    pub model: Option<String>,
     /// Only include busted turns in per-row Markdown/JSON tables while preserving totals.
     pub only_busts: bool,
     /// Omit per-row tables/diffs in Markdown and JSON output, keeping overall KPIs and verdict.
@@ -110,11 +114,12 @@ impl CheckReport {
     /// Process exit code for CI.
     pub fn exit_code(&self, opts: &CheckOptions) -> u8 {
         let busted = opts.fail_on_bust && self.busts() > 0;
+        let over_busts = opts.max_busts.is_some_and(|max| self.busts() > max);
         let below = opts.min_hit_rate.is_some_and(|min| self.reuse_rate() < min);
         let over_budget = opts
             .max_waste_usd
             .is_some_and(|max| self.total_waste_usd() > max);
-        u8::from(busted || below || over_budget)
+        u8::from(busted || over_busts || below || over_budget)
     }
 }
 
@@ -128,7 +133,24 @@ struct Input {
 
 /// Run the check over all inputs, in order.
 pub fn run_check(opts: &CheckOptions) -> Result<CheckReport> {
-    let inputs = load_inputs(&opts.inputs, opts.api)?;
+    let mut inputs = load_inputs(&opts.inputs, opts.api)?;
+    if let Some(pattern) = opts
+        .model
+        .as_deref()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+    {
+        inputs.retain(|input| {
+            input
+                .body
+                .get("model")
+                .and_then(Value::as_str)
+                .is_some_and(|m| m.to_ascii_lowercase().contains(&pattern))
+        });
+        if inputs.is_empty() {
+            bail!("no requests matched --model {pattern:?}");
+        }
+    }
     if inputs.is_empty() {
         bail!("no requests found in {:?}", opts.inputs);
     }
@@ -692,9 +714,11 @@ pub fn render_json(report: &CheckReport, opts: &CheckOptions) -> String {
     let doc = json!({
         "requests": report.rows.len(),
         "busts": report.busts(),
+        "max_busts": opts.max_busts,
         "reuse_rate": report.reuse_rate(),
         "est_waste_usd": report.total_waste_usd(),
         "max_waste_usd": opts.max_waste_usd,
+        "model": opts.model,
         "summary_only": opts.summary_only,
         "passed": exit_code == 0,
         "exit_code": exit_code,
@@ -948,6 +972,12 @@ fn result_line(report: &CheckReport, opts: &CheckOptions) -> String {
     let mut reasons = Vec::new();
     if opts.fail_on_bust && report.busts() > 0 {
         reasons.push(format!("{} bust(s) with --fail-on-bust", report.busts()));
+    }
+    if let Some(max) = opts.max_busts.filter(|max| report.busts() > *max) {
+        reasons.push(format!(
+            "{} bust(s) exceeds --max-busts {max}",
+            report.busts()
+        ));
     }
     if let Some(min) = opts.min_hit_rate.filter(|min| report.reuse_rate() < *min) {
         reasons.push(format!(
@@ -1338,6 +1368,35 @@ mod tests {
             true
         );
         assert_eq!(sarif_hit["runs"][0]["results"].as_array().unwrap().len(), 0);
+
+        let allow_one_bust = CheckOptions {
+            inputs: vec![trace.display().to_string()],
+            max_busts: Some(1),
+            model: Some("CLAUDE-SONNET".to_string()),
+            ..CheckOptions::default()
+        };
+        let filtered_check = run_check(&allow_one_bust).expect("filtered check");
+        assert_eq!(filtered_check.rows.len(), 2);
+        assert_eq!(filtered_check.busts(), 1);
+        assert_eq!(filtered_check.exit_code(&allow_one_bust), 0);
+
+        let allow_zero_busts = CheckOptions {
+            max_busts: Some(0),
+            ..allow_one_bust.clone()
+        };
+        assert_eq!(filtered_check.exit_code(&allow_zero_busts), 1);
+        assert!(render_markdown(&filtered_check, &allow_zero_busts).contains("--max-busts 0"));
+        let max_bust_json: Value =
+            serde_json::from_str(&render_json(&filtered_check, &allow_zero_busts)).unwrap();
+        assert_eq!(max_bust_json["max_busts"], 0);
+        assert_eq!(max_bust_json["passed"], false);
+
+        let missing_model = CheckOptions {
+            inputs: vec![trace.display().to_string()],
+            model: Some("nonexistent-model".to_string()),
+            ..CheckOptions::default()
+        };
+        assert!(run_check(&missing_model).is_err());
 
         let _ = std::fs::remove_file(&trace);
     }
