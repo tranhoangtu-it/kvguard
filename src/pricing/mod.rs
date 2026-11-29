@@ -112,6 +112,8 @@ const PRICE_TABLE: &[(&str, Price)] = &[
     ("deepseek-r1", openai(0.55, 0.14)),
     ("deepseek-chat", openai(0.27, 0.07)),
     ("deepseek-v3", openai(0.27, 0.07)),
+    ("grok-3-mini", openai(0.30, 0.075)),
+    ("grok-3", openai(3.0, 0.75)),
 ];
 
 /// Look up a price by model id (case-insensitive substring match).
@@ -209,6 +211,10 @@ mod tests {
         assert_eq!(price_for("gemini-2.0-flash").unwrap().input, 0.10);
         assert_eq!(price_for("deepseek-chat").unwrap().input, 0.27);
         assert_eq!(price_for("deepseek-reasoner").unwrap().cache_read, 0.14);
+        assert_eq!(price_for("grok-3-mini").unwrap().input, 0.30);
+        assert_eq!(price_for("grok-3-mini").unwrap().cache_read, 0.075);
+        assert_eq!(price_for("grok-3").unwrap().input, 3.0);
+        assert_eq!(price_for("grok-3").unwrap().cache_read, 0.75);
         assert!(price_for("qwen3-coder-30b").is_none());
     }
 

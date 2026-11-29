@@ -716,3 +716,63 @@ fn test_ci_gate_exit_code() {
     assert_eq!(prices_doc["model"], "gemini-2.5-flash-lite");
     assert_eq!(prices_doc["price"]["input"], 0.10);
 }
+
+#[test]
+fn test_heal_check_and_prices_filter_output() {
+    let tmp = std::env::temp_dir().join(format!("kvguard-w11-{}", std::process::id()));
+    std::fs::create_dir_all(&tmp).expect("create temp dir");
+
+    let dirty_path = tmp.join("dirty.json");
+    let healed_path = tmp.join("healed.json");
+    let dirty_req = json!({
+        "model": "gpt-4o",
+        "tools": [
+            {"type": "function", "function": {"name": "zebra", "parameters": {"b": 1, "a": 2}}},
+            {"type": "function", "function": {"name": "alpha", "parameters": {"z": 1, "y": 2}}}
+        ],
+        "messages": [{"role": "user", "content": "hi"}]
+    });
+    std::fs::write(&dirty_path, serde_json::to_vec_pretty(&dirty_req).unwrap()).unwrap();
+
+    let heal_dirty = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args([
+            "heal",
+            dirty_path.to_str().unwrap(),
+            "--check",
+            "-o",
+            healed_path.to_str().unwrap(),
+        ])
+        .output()
+        .expect("run kvguard heal --check on dirty");
+    assert_eq!(heal_dirty.status.code(), Some(1));
+
+    let heal_clean = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args(["heal", healed_path.to_str().unwrap(), "--check", "--json"])
+        .output()
+        .expect("run kvguard heal --check on healed");
+    assert_eq!(heal_clean.status.code(), Some(0));
+    let heal_doc: Value = serde_json::from_slice(&heal_clean.stdout).expect("valid heal json");
+    assert_eq!(heal_doc["changed"], false);
+
+    let prices_file = tmp.join("prices-grok.json");
+    let prices_filtered = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args([
+            "prices",
+            "--filter",
+            "GROK",
+            "--json",
+            "-o",
+            prices_file.to_str().unwrap(),
+        ])
+        .output()
+        .expect("run kvguard prices --filter");
+    assert_eq!(prices_filtered.status.code(), Some(0));
+    let filtered_doc: Value =
+        serde_json::from_slice(&std::fs::read(&prices_file).unwrap()).expect("prices file json");
+    let models = filtered_doc["models"].as_array().expect("models array");
+    assert_eq!(models.len(), 2);
+    assert_eq!(models[0]["pattern"], "grok-3-mini");
+    assert_eq!(models[1]["pattern"], "grok-3");
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}

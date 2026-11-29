@@ -90,7 +90,11 @@ async fn dispatch(cli: Cli) -> Result<ExitCode> {
             let outcome = ci::run_heal(&args.to_options())?;
             let rendered = ci::render_heal_output(&outcome, args.json);
             write_or_print(args.output.as_deref(), &rendered)?;
-            Ok(ExitCode::SUCCESS)
+            if args.check && outcome.changed {
+                Ok(ExitCode::from(1))
+            } else {
+                Ok(ExitCode::SUCCESS)
+            }
         }
         None if !cli.wrapped.is_empty() => wrapper::run(&cli.proxy, &cli.wrapped).await,
         None => standalone(&cli.proxy).await.map(|()| ExitCode::SUCCESS),
@@ -116,7 +120,7 @@ fn print_prices(args: PricesArgs) -> Result<()> {
 
     if let Some(validate_path) = args.validate.as_deref() {
         let entries = kvguard::pricing::parse_overrides_file(validate_path)?;
-        if args.json {
+        let rendered = if args.json {
             let doc = serde_json::json!({
                 "valid": true,
                 "path": validate_path.display().to_string(),
@@ -128,15 +132,15 @@ fn print_prices(args: PricesArgs) -> Result<()> {
                     "cache_read": price.cache_read,
                 })).collect::<Vec<_>>(),
             });
-            println!("{}", serde_json::to_string_pretty(&doc)?);
+            format!("{}\n", serde_json::to_string_pretty(&doc)?)
         } else {
-            println!(
-                "Valid prices file: {} ({} pattern(s))",
+            format!(
+                "Valid prices file: {} ({} pattern(s))\n",
                 validate_path.display(),
                 entries.len()
-            );
-        }
-        return Ok(());
+            )
+        };
+        return write_or_print(args.output.as_deref(), &rendered);
     }
 
     if let Some(prices) = &args.prices {
@@ -151,7 +155,7 @@ fn print_prices(args: PricesArgs) -> Result<()> {
         let save = saved_usd(price, args.tokens);
         let waste_5m = wasted_usd(price, args.tokens, false);
         let waste_1h = wasted_usd(price, args.tokens, true);
-        if args.json {
+        let rendered = if args.json {
             let doc = serde_json::json!({
                 "model": model,
                 "tokens": args.tokens,
@@ -162,33 +166,52 @@ fn print_prices(args: PricesArgs) -> Result<()> {
                 "est_waste_5m_usd": waste_5m,
                 "est_waste_1h_usd": waste_1h,
             });
-            println!("{}", serde_json::to_string_pretty(&doc)?);
+            format!("{}\n", serde_json::to_string_pretty(&doc)?)
         } else {
-            println!("Model            : {model}");
-            println!("Input ($/1M)     : ${:.4}", price.input);
-            println!("Write 5m ($/1M)  : ${:.4}", price.cache_write);
-            println!("Write 1h ($/1M)  : ${:.4}", write_1h);
-            println!("Cache Read ($/1M): ${:.4}", price.cache_read);
-            println!("Min Cacheable    : {min_tok} tokens");
-            println!(
+            let mut out = String::new();
+            let _ = writeln!(out, "Model            : {model}");
+            let _ = writeln!(out, "Input ($/1M)     : ${:.4}", price.input);
+            let _ = writeln!(out, "Write 5m ($/1M)  : ${:.4}", price.cache_write);
+            let _ = writeln!(out, "Write 1h ($/1M)  : ${:.4}", write_1h);
+            let _ = writeln!(out, "Cache Read ($/1M): ${:.4}", price.cache_read);
+            let _ = writeln!(out, "Min Cacheable    : {min_tok} tokens");
+            let _ = writeln!(
+                out,
                 "Estimate @ {} tok: saved ${save:.4} | 5m bust waste ${waste_5m:.4} | 1h bust waste ${waste_1h:.4}",
                 args.tokens
             );
-        }
-        return Ok(());
+            out
+        };
+        return write_or_print(args.output.as_deref(), &rendered);
     }
+
+    let filter = args
+        .filter
+        .as_deref()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty());
 
     let mut entries: Vec<(&str, kvguard::pricing::Price, bool)> = Vec::new();
     if let Some(overrides) = active_overrides() {
         for (pattern, price) in overrides {
-            entries.push((pattern.as_str(), *price, true));
+            if filter
+                .as_deref()
+                .is_none_or(|f| pattern.to_ascii_lowercase().contains(f))
+            {
+                entries.push((pattern.as_str(), *price, true));
+            }
         }
     }
     for (pattern, price) in builtin_table() {
-        entries.push((pattern, *price, false));
+        if filter
+            .as_deref()
+            .is_none_or(|f| pattern.to_ascii_lowercase().contains(f))
+        {
+            entries.push((pattern, *price, false));
+        }
     }
 
-    if args.json {
+    let rendered = if args.json {
         let rows: Vec<serde_json::Value> = entries
             .iter()
             .map(|(pattern, price, is_override)| {
@@ -203,10 +226,10 @@ fn print_prices(args: PricesArgs) -> Result<()> {
                 })
             })
             .collect();
-        println!(
-            "{}",
+        format!(
+            "{}\n",
             serde_json::to_string_pretty(&serde_json::json!({ "models": rows }))?
-        );
+        )
     } else {
         let mut out = String::from(
             "| pattern | source | input ($/1M) | write 5m ($/1M) | write 1h ($/1M) | read ($/1M) | min tokens |\n\
@@ -224,9 +247,9 @@ fn print_prices(args: PricesArgs) -> Result<()> {
                 min_cacheable_tokens(pattern),
             );
         }
-        print!("{out}");
-    }
-    Ok(())
+        out
+    };
+    write_or_print(args.output.as_deref(), &rendered)
 }
 
 /// Proxy + full-screen TUI (or line output with `--no-tui`) until the user quits.

@@ -67,6 +67,9 @@ pub struct HealCmdArgs {
     /// Emit a structured report (`source`, `api`, `changed`, `heal_actions`, `request`) instead of raw request JSON.
     #[arg(long)]
     pub json: bool,
+    /// Exit 1 if any safe heal rule would rewrite the input payload.
+    #[arg(long)]
+    pub check: bool,
     #[command(flatten)]
     pub heal_rules: HealArgs,
 }
@@ -165,9 +168,15 @@ pub struct PricesArgs {
     /// Validate a `--prices` JSON override file without applying it to any trace run.
     #[arg(long, value_name = "FILE")]
     pub validate: Option<PathBuf>,
+    /// Filter price table rows by case-insensitive pattern substring.
+    #[arg(long, value_name = "PATTERN")]
+    pub filter: Option<String>,
     /// Output machine-readable JSON.
     #[arg(long)]
     pub json: bool,
+    /// Write pricing output to this file instead of stdout.
+    #[arg(long, short = 'o')]
+    pub output: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Args)]
