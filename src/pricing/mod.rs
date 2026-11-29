@@ -77,7 +77,9 @@ const PRICE_TABLE: &[(&str, Price)] = &[
     ("o4-mini", openai(1.1, 0.275)),
     ("o3", openai(2.0, 0.5)),
     ("gemini-2.5-pro", openai(1.25, 0.3125)),
+    ("gemini-2.5-flash-lite", openai(0.10, 0.025)),
     ("gemini-2.5-flash", openai(0.3, 0.075)),
+    ("gemini-2.0-flash", openai(0.10, 0.025)),
 ];
 
 /// Look up a price by model id (case-insensitive substring match).
@@ -123,7 +125,10 @@ pub fn min_cacheable_tokens(model: &str) -> u64 {
     let model = model.to_ascii_lowercase();
     if model.contains("opus") {
         4_096
-    } else if model.contains("haiku") || model.contains("sonnet-4-6") || model.contains("sonnet-5")
+    } else if model.contains("haiku")
+        || model.contains("sonnet-4-6")
+        || model.contains("sonnet-5")
+        || model.contains("gemini-2.5-pro")
     {
         2_048
     } else {
@@ -158,6 +163,8 @@ mod tests {
         assert_eq!(price_for("claude-opus-4-1-20250805").unwrap().input, 15.0);
         assert_eq!(price_for("claude-opus-4-5-20251101").unwrap().input, 5.0);
         assert_eq!(price_for("gpt-5-mini").unwrap().input, 0.25);
+        assert_eq!(price_for("gemini-2.5-flash-lite").unwrap().input, 0.10);
+        assert_eq!(price_for("gemini-2.0-flash").unwrap().input, 0.10);
         assert!(price_for("qwen3-coder-30b").is_none());
     }
 
@@ -174,6 +181,8 @@ mod tests {
     fn minimum_cacheable_sizes_are_conservative() {
         assert_eq!(min_cacheable_tokens("claude-opus-4-6"), 4_096);
         assert_eq!(min_cacheable_tokens("claude-haiku-4-5"), 2_048);
+        assert_eq!(min_cacheable_tokens("gemini-2.5-pro"), 2_048);
+        assert_eq!(min_cacheable_tokens("gemini-2.5-flash"), 1_024);
         assert_eq!(min_cacheable_tokens("claude-sonnet-4-5"), 1_024);
         assert_eq!(min_cacheable_tokens("gpt-5"), 1_024);
     }

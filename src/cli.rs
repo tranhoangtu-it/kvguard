@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
 
-use crate::ci::CheckOptions;
+use crate::ci::{CheckOptions, ReportFormat};
 use crate::config::{BackendHint, Config, DEFAULT_PREFILL_TOK_PER_SEC, HealOptions, Upstreams};
 use crate::provider::ApiKind;
 
@@ -169,6 +169,12 @@ pub struct CheckArgs {
     /// JSON file overriding list prices (same format as the proxy's `--prices`).
     #[arg(long)]
     pub prices: Option<PathBuf>,
+    /// Output report format (`markdown`, `json`, or `sarif`).
+    #[arg(long, value_enum, default_value_t = ReportFormat::Markdown)]
+    pub format: ReportFormat,
+    /// Write the report to this file instead of stdout.
+    #[arg(long, short = 'o')]
+    pub output: Option<PathBuf>,
     #[command(flatten)]
     pub heal_rules: HealArgs,
 }
@@ -228,6 +234,10 @@ mod tests {
             "--min-hit-rate",
             "0.95",
             "--fail-on-bust",
+            "--format",
+            "sarif",
+            "-o",
+            "kvguard.sarif",
         ])
         .expect("parse");
         let Some(Command::Check(args)) = cli.command else {
@@ -235,5 +245,7 @@ mod tests {
         };
         assert_eq!(args.min_hit_rate, Some(0.95));
         assert!(args.fail_on_bust);
+        assert_eq!(args.format, ReportFormat::Sarif);
+        assert_eq!(args.output, Some(PathBuf::from("kvguard.sarif")));
     }
 }

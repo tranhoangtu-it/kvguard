@@ -40,7 +40,19 @@ async fn dispatch(cli: Cli) -> Result<ExitCode> {
                 kvguard::pricing::load_overrides(prices)?;
             }
             let report = ci::run_check(&opts)?;
-            print!("{}", ci::render_markdown(&report, &opts));
+            let rendered = match args.format {
+                ci::ReportFormat::Markdown => ci::render_markdown(&report, &opts),
+                ci::ReportFormat::Json => ci::render_json(&report, &opts),
+                ci::ReportFormat::Sarif => ci::render_sarif(&report, &opts),
+            };
+            if let Some(out_path) = &args.output {
+                if let Some(parent) = out_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+                    std::fs::create_dir_all(parent)?;
+                }
+                std::fs::write(out_path, &rendered)?;
+            } else {
+                print!("{rendered}");
+            }
             Ok(ExitCode::from(report.exit_code(&opts)))
         }
         Some(Command::Attach(args)) => {

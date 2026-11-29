@@ -666,4 +666,30 @@ fn test_ci_gate_exit_code() {
     assert_eq!(broken.status.code(), Some(1), "{report}");
     assert!(report.contains("history message mutated"), "{report}");
     assert!(report.contains("messages[1].content"), "{report}");
+
+    let json_out = run(&[
+        dir.join("turn-*.json").display().to_string(),
+        "--format".into(),
+        "json".into(),
+    ]);
+    assert_eq!(json_out.status.code(), Some(0));
+    let json_doc: Value = serde_json::from_slice(&json_out.stdout).expect("valid json");
+    assert_eq!(json_doc["busts"], 1);
+
+    let sarif_path = std::env::temp_dir().join("kvguard-ci-integration.sarif");
+    let _ = std::fs::remove_file(&sarif_path);
+    let sarif_out = run(&[
+        dir.join("turn-*.json").display().to_string(),
+        "--format".into(),
+        "sarif".into(),
+        "--fail-on-bust".into(),
+        "-o".into(),
+        sarif_path.display().to_string(),
+    ]);
+    assert_eq!(sarif_out.status.code(), Some(1));
+    let sarif_bytes = std::fs::read(&sarif_path).expect("sarif file written");
+    let _ = std::fs::remove_file(&sarif_path);
+    let sarif_doc: Value = serde_json::from_slice(&sarif_bytes).expect("valid sarif");
+    assert_eq!(sarif_doc["version"], "2.1.0");
+    assert_eq!(sarif_doc["runs"][0]["results"][0]["ruleId"], "KVGUARD001");
 }

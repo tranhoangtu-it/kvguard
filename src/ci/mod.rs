@@ -6,13 +6,22 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::canonicalizer::Healer;
 use crate::config::HealOptions;
 use crate::diff::{Diagnosis, analyze, jinja_verifier::JinjaVerifier};
 use crate::lineage::{MatchKind, SessionTree, Snapshot};
 use crate::provider::{ApiKind, Backend};
+
+/// Output report format for `kvguard check` / `kvguard ci`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, clap::ValueEnum)]
+pub enum ReportFormat {
+    #[default]
+    Markdown,
+    Json,
+    Sarif,
+}
 
 /// Options of a check run.
 #[derive(Debug, Clone, Default)]
@@ -283,6 +292,130 @@ pub fn render_markdown(report: &CheckReport, opts: &CheckOptions) -> String {
     out
 }
 
+/// Machine-readable JSON report for `kvguard check --format json`.
+pub fn render_json(report: &CheckReport, opts: &CheckOptions) -> String {
+    let rows: Vec<Value> = report
+        .rows
+        .iter()
+        .map(|row| {
+            let kind = match row.kind {
+                MatchKind::NewBranch => "new_branch",
+                MatchKind::Mutation => "mutation",
+                MatchKind::Continuation if row.heal_actions.is_empty() => "hit",
+                MatchKind::Continuation => "healed",
+            };
+            let diagnosis = row.diagnosis.as_ref().map(|d| {
+                json!({
+                    "kind": d.kind.label(),
+                    "json_path": d.json_path,
+                    "divergence_token": d.divergence_token,
+                    "parent_tokens": d.parent_tokens,
+                    "invalidated_tokens": d.invalidated_tokens,
+                })
+            });
+            json!({
+                "index": row.index,
+                "source": row.source,
+                "branch": row.branch,
+                "model": row.model,
+                "kind": kind,
+                "busted": row.is_bust(),
+                "heal_actions": row.heal_actions,
+                "est_prompt_tokens": row.est_prompt_tokens,
+                "est_reused_tokens": row.est_reused_tokens,
+                "parent_prefix_tokens": row.parent_prefix_tokens,
+                "est_waste_usd": row.est_waste_usd(),
+                "diagnosis": diagnosis,
+            })
+        })
+        .collect();
+    let exit_code = report.exit_code(opts);
+    let doc = json!({
+        "requests": report.rows.len(),
+        "busts": report.busts(),
+        "reuse_rate": report.reuse_rate(),
+        "passed": exit_code == 0,
+        "exit_code": exit_code,
+        "rows": rows,
+    });
+    let mut rendered = serde_json::to_string_pretty(&doc).unwrap_or_else(|_| "{}".to_string());
+    rendered.push('\n');
+    rendered
+}
+
+/// SARIF 2.1.0 report for code-scanning integrations (`kvguard check --format sarif`).
+pub fn render_sarif(report: &CheckReport, opts: &CheckOptions) -> String {
+    let results: Vec<Value> = report
+        .rows
+        .iter()
+        .filter(|row| row.is_bust())
+        .map(|row| {
+            let (uri, line) = split_source_location(&row.source);
+            let message = match &row.diagnosis {
+                Some(d) => format!(
+                    "{} at `{}` (~{} tokens invalidated)",
+                    d.kind.label(),
+                    d.json_path,
+                    d.invalidated_tokens
+                ),
+                None => format!(
+                    "prompt prefix mutated in request #{} ({})",
+                    row.index, row.source
+                ),
+            };
+            let physical = match line {
+                Some(start_line) => json!({
+                    "artifactLocation": { "uri": uri },
+                    "region": { "startLine": start_line }
+                }),
+                None => json!({
+                    "artifactLocation": { "uri": uri }
+                }),
+            };
+            json!({
+                "ruleId": "KVGUARD001",
+                "level": "error",
+                "message": { "text": message },
+                "locations": [{ "physicalLocation": physical }]
+            })
+        })
+        .collect();
+
+    let sarif = json!({
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [{
+            "tool": {
+                "driver": {
+                    "name": "kvguard",
+                    "version": env!("CARGO_PKG_VERSION"),
+                    "rules": [{
+                        "id": "KVGUARD001",
+                        "name": "prompt-prefix-bust",
+                        "shortDescription": { "text": "Prompt or KV cache prefix invalidated" },
+                        "defaultConfiguration": { "level": "error" }
+                    }]
+                }
+            },
+            "invocations": [{ "executionSuccessful": report.exit_code(opts) == 0 }],
+            "results": results
+        }]
+    });
+    let mut rendered = serde_json::to_string_pretty(&sarif).unwrap_or_else(|_| "{}".to_string());
+    rendered.push('\n');
+    rendered
+}
+
+fn split_source_location(source: &str) -> (&str, Option<usize>) {
+    if let Some((uri, line_str)) = source.rsplit_once(':')
+        && let Ok(line) = line_str.parse::<usize>()
+        && line >= 1
+    {
+        return (uri, Some(line));
+    }
+    (source, None)
+}
+
 /// Final PASS/FAIL line, so a non-zero exit code is never a surprise.
 fn result_line(report: &CheckReport, opts: &CheckOptions) -> String {
     let mut reasons = Vec::new();
@@ -362,5 +495,73 @@ mod tests {
             ..CheckOptions::default()
         };
         assert_eq!(report.exit_code(&opts), 0);
+    }
+
+    #[test]
+    fn json_and_sarif_renderers_emit_valid_structured_reports() {
+        use crate::diff::{Diagnosis, MutationKind};
+        let report = CheckReport {
+            rows: vec![
+                CheckRow {
+                    index: 1,
+                    source: "trace.jsonl:1".into(),
+                    branch: "main".into(),
+                    model: "gemini-2.5-flash-lite".into(),
+                    kind: MatchKind::NewBranch,
+                    heal_actions: vec![],
+                    est_prompt_tokens: 1200,
+                    est_reused_tokens: 0,
+                    parent_prefix_tokens: 0,
+                    diagnosis: None,
+                },
+                CheckRow {
+                    index: 2,
+                    source: "trace.jsonl:2".into(),
+                    branch: "main".into(),
+                    model: "gemini-2.5-flash-lite".into(),
+                    kind: MatchKind::Mutation,
+                    heal_actions: vec![],
+                    est_prompt_tokens: 1200,
+                    est_reused_tokens: 200,
+                    parent_prefix_tokens: 1200,
+                    diagnosis: Some(Diagnosis {
+                        kind: MutationKind::HistoricalMessageMutated,
+                        json_path: "messages[1].content".into(),
+                        old_value: "\"a\"".into(),
+                        new_value: "\"b\"".into(),
+                        divergence_byte: 42,
+                        divergence_token: 200,
+                        parent_tokens: 1200,
+                        invalidated_tokens: 1000,
+                        parent_excerpt: "a".into(),
+                        current_excerpt: "b".into(),
+                        parent_window: vec!["a".into()],
+                        current_window: vec!["b".into()],
+                        exact_tokens: false,
+                    }),
+                },
+            ],
+        };
+        let opts = CheckOptions {
+            fail_on_bust: true,
+            ..CheckOptions::default()
+        };
+        let json_doc: Value = serde_json::from_str(&render_json(&report, &opts)).unwrap();
+        assert_eq!(json_doc["busts"], 1);
+        assert_eq!(json_doc["passed"], false);
+        assert_eq!(json_doc["exit_code"], 1);
+
+        let sarif_doc: Value = serde_json::from_str(&render_sarif(&report, &opts)).unwrap();
+        assert_eq!(sarif_doc["version"], "2.1.0");
+        assert_eq!(sarif_doc["runs"][0]["results"][0]["ruleId"], "KVGUARD001");
+        assert_eq!(
+            sarif_doc["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["artifactLocation"]
+                ["uri"],
+            "trace.jsonl"
+        );
+        assert_eq!(
+            sarif_doc["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["region"]["startLine"],
+            2
+        );
     }
 }

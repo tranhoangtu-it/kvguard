@@ -141,6 +141,8 @@ The defensible use of kvguard: catch cache regressions in code review, before th
 ```bash
 kvguard --record trace.jsonl -- my-agent run-scenario   # record once, commit the trace
 kvguard check trace.jsonl --fail-on-bust --min-hit-rate 0.95
+kvguard check trace.jsonl --format json                 # machine-readable CI summary
+kvguard check trace.jsonl --format sarif -o kvguard.sarif
 ```
 
 Or with the GitHub Action:
