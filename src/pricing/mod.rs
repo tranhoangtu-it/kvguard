@@ -148,6 +148,10 @@ const PRICE_TABLE: &[(&str, Price)] = &[
     ("nemotron-super", openai(0.30, 0.075)),
     ("jamba-1.6-large", openai(2.00, 0.50)),
     ("jamba-1.6-mini", openai(0.20, 0.05)),
+    ("bamba-9b", openai(0.10, 0.025)),
+    ("arctic-instruct", openai(0.24, 0.06)),
+    ("yi-lightning", openai(0.14, 0.035)),
+    ("yi-large", openai(3.00, 0.75)),
 ];
 
 /// Look up a price by model id (case-insensitive substring match).
@@ -271,6 +275,13 @@ mod tests {
             0.015
         );
         assert_eq!(price_for("nova-micro").unwrap().input, 0.035);
+        assert_eq!(price_for("bamba-9b-v2").unwrap().input, 0.10);
+        assert_eq!(
+            price_for("snowflake-arctic-instruct").unwrap().cache_read,
+            0.06
+        );
+        assert_eq!(price_for("yi-lightning").unwrap().input, 0.14);
+        assert_eq!(price_for("yi-large").unwrap().cache_read, 0.75);
         assert!(price_for("qwen3-coder-30b").is_none());
     }
 

@@ -242,6 +242,15 @@ fn print_prices(args: PricesArgs) -> Result<()> {
         }
     }
 
+    if let Some(ex) = args
+        .exclude
+        .as_deref()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+    {
+        entries.retain(|(pattern, _, _)| !pattern.to_ascii_lowercase().contains(&ex));
+    }
+
     if let Some(min_sav) = args.min_savings {
         if !min_sav.is_finite() || min_sav < 0.0 {
             anyhow::bail!("--min-savings must be a finite non-negative USD amount, got {min_sav}");

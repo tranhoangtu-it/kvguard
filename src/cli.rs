@@ -201,6 +201,9 @@ pub struct PricesArgs {
     /// Filter price table rows by case-insensitive pattern substring.
     #[arg(long, value_name = "PATTERN")]
     pub filter: Option<String>,
+    /// Exclude price table rows matching this case-insensitive pattern substring.
+    #[arg(long, value_name = "PATTERN")]
+    pub exclude: Option<String>,
     /// Sort price table rows (`table`, `pattern`, `input`, `read`, or `savings`).
     #[arg(long, value_enum, default_value_t = PricesSort::Table)]
     pub sort: PricesSort,
@@ -720,5 +723,23 @@ mod tests {
         };
         assert_eq!(cs_args.sort, CheckSort::Waste);
         assert_eq!(cs_args.to_options().sort, CheckSort::Waste);
+
+        let ex_prices_cli = Cli::try_parse_from([
+            "kvguard",
+            "prices",
+            "--filter",
+            "yi",
+            "--exclude",
+            "lightning",
+            "--format",
+            "json",
+        ])
+        .expect("prices --filter --exclude");
+        let Some(Command::Prices(ep_args)) = ex_prices_cli.command else {
+            panic!("expected prices");
+        };
+        assert_eq!(ep_args.filter.as_deref(), Some("yi"));
+        assert_eq!(ep_args.exclude.as_deref(), Some("lightning"));
+        assert_eq!(ep_args.effective_format(), PricesFormat::Json);
     }
 }

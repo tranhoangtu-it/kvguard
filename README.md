@@ -151,7 +151,7 @@ kvguard diff turn1.json turn2.json --heal --fail-on-heal --fail-on-bust --min-hi
 kvguard diff turn1.json turn2.json --format sarif -o diff.sarif
 kvguard heal turn2.json --check -o turn2.healed.json     # canonicalize tools/schemas/headers offline (exit 1 if changes needed)
 kvguard heal turn2.json --in-place                       # rewrite standalone request JSON in place only when changes are needed
-kvguard prices --filter nova --min-savings 0.15 --sort savings --json -o prices.json # inspect cache pricing (Claude, GPT, Gemini, DeepSeek, Grok 4, Devstral, Magistral, Nemotron, Jamba, Qwen, Mistral, Cohere, Llama, Amazon Nova)
+kvguard prices --filter nova --min-savings 0.15 --sort savings --json -o prices.json # inspect cache pricing (Claude, GPT, Gemini, DeepSeek, Grok 4, Devstral, Magistral, Nemotron, Jamba, Yi, Bamba, Arctic, Qwen, Mistral, Cohere, Llama, Amazon Nova)
 kvguard prices --validate prices.json                   # validate custom --prices overrides file before running CI
 ```
 
@@ -198,6 +198,7 @@ kvguard status --line                                         # kvguard 🔍 97%
 kvguard status --json                                         # live totals & recent turns JSON snapshot
 kvguard prices --sort savings --limit 10 --json               # top built-in cache savings per 1M tokens
 kvguard prices --max-input 0.25 --sort input --json           # filter models costing <= $0.25/1M input tokens
+kvguard prices --filter yi --exclude lightning --json         # include or exclude patterns when auditing pricing
 kvguard prices --format csv -o prices.csv                     # export pricing table as CSV (or markdown/json)
 kvguard prices --prices custom.json --overrides-only --json   # inspect only custom pricing overrides
 curl -s -H "x-kvguard-token: $KVGUARD_TOKEN" http://127.0.0.1:4141/__kvguard/metrics

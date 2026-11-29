@@ -1210,3 +1210,43 @@ fn test_prices_csv_format_and_nemotron_jamba_pricing() {
             .any(|l| l.starts_with("jamba-1.6-mini,builtin,0.2000,"))
     );
 }
+
+#[test]
+fn test_prices_exclude_filter_and_yi_arctic_bamba_pricing() {
+    for (pattern, expected_input) in [
+        ("bamba-9b", 0.10),
+        ("arctic-instruct", 0.24),
+        ("yi-lightning", 0.14),
+        ("yi-large", 3.0),
+    ] {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+            .args(["prices", "--filter", pattern, "--json"])
+            .output()
+            .expect("prices new model filter");
+        assert_eq!(out.status.code(), Some(0));
+        let doc: Value = serde_json::from_slice(&out.stdout).expect("valid model json");
+        let rows = doc["models"].as_array().expect("models array");
+        assert!(
+            rows.iter()
+                .any(|r| r["pattern"] == pattern && r["input"] == expected_input),
+            "missing expected pricing for {pattern}: {doc}"
+        );
+    }
+
+    let ex_out = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args([
+            "prices",
+            "--filter",
+            "YI",
+            "--exclude",
+            "LIGHTNING",
+            "--json",
+        ])
+        .output()
+        .expect("prices --filter YI --exclude LIGHTNING");
+    assert_eq!(ex_out.status.code(), Some(0));
+    let ex_doc: Value = serde_json::from_slice(&ex_out.stdout).expect("valid exclude json");
+    let rows = ex_doc["models"].as_array().expect("models array");
+    let patterns: Vec<&str> = rows.iter().filter_map(|r| r["pattern"].as_str()).collect();
+    assert_eq!(patterns, vec!["yi-large"]);
+}
