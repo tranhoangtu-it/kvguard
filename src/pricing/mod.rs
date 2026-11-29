@@ -11,19 +11,47 @@ use anyhow::{Context, Result};
 /// User-supplied prices from `--prices`, matched before the built-in table.
 static OVERRIDES: OnceLock<Vec<(String, Price)>> = OnceLock::new();
 
-/// Load `{"model-substring": {"input": …, "cache_write": …, "cache_read": …}}` (USD per
-/// million tokens). Returns the number of entries. Only the first call takes effect.
-pub fn load_overrides(path: &Path) -> Result<usize> {
+/// Parse and validate a `--prices` JSON override file without mutating global overrides.
+///
+/// Rejects empty patterns, non-finite/negative rates, and `cache_read > cache_write`.
+pub fn parse_overrides_file(path: &Path) -> Result<Vec<(String, Price)>> {
     let raw = std::fs::read_to_string(path)
         .with_context(|| format!("failed to read prices file {}", path.display()))?;
     let parsed: std::collections::BTreeMap<String, Price> = serde_json::from_str(&raw)
         .with_context(|| format!("invalid prices file {}", path.display()))?;
-    let mut entries: Vec<(String, Price)> = parsed
-        .into_iter()
-        .map(|(pattern, price)| (pattern.to_ascii_lowercase(), price))
-        .collect();
+    let mut entries: Vec<(String, Price)> = Vec::with_capacity(parsed.len());
+    for (pattern, price) in parsed {
+        let norm = pattern.trim().to_ascii_lowercase();
+        if norm.is_empty() {
+            anyhow::bail!("prices override contains an empty model pattern");
+        }
+        for (field, val) in [
+            ("input", price.input),
+            ("cache_write", price.cache_write),
+            ("cache_read", price.cache_read),
+        ] {
+            if !val.is_finite() || val < 0.0 {
+                anyhow::bail!("prices override {norm:?} has invalid {field} rate: {val}");
+            }
+        }
+        if price.cache_read > price.cache_write {
+            anyhow::bail!(
+                "prices override {norm:?} has cache_read ({}) > cache_write ({})",
+                price.cache_read,
+                price.cache_write
+            );
+        }
+        entries.push((norm, price));
+    }
     // Longest pattern first, so "claude-opus-4-1" wins over "opus".
     entries.sort_by_key(|entry| std::cmp::Reverse(entry.0.len()));
+    Ok(entries)
+}
+
+/// Load `{"model-substring": {"input": …, "cache_write": …, "cache_read": …}}` (USD per
+/// million tokens). Returns the number of entries. Only the first call takes effect.
+pub fn load_overrides(path: &Path) -> Result<usize> {
+    let entries = parse_overrides_file(path)?;
     let count = entries.len();
     let _ = OVERRIDES.set(entries);
     Ok(count)
@@ -201,5 +229,30 @@ mod tests {
         assert_eq!(min_cacheable_tokens("gemini-2.5-flash"), 1_024);
         assert_eq!(min_cacheable_tokens("claude-sonnet-4-5"), 1_024);
         assert_eq!(min_cacheable_tokens("gpt-5"), 1_024);
+    }
+
+    #[test]
+    fn parse_overrides_file_validates_rates_and_sorting() {
+        let ok_path =
+            std::env::temp_dir().join(format!("kvguard-prices-ok-{}.json", std::process::id()));
+        std::fs::write(
+            &ok_path,
+            r#"{"opus":{"input":5,"cache_write":6.25,"cache_read":0.5},"claude-opus-4-1":{"input":15,"cache_write":18.75,"cache_read":1.5}}"#,
+        )
+        .unwrap();
+        let entries = parse_overrides_file(&ok_path).expect("valid overrides");
+        assert_eq!(entries[0].0, "claude-opus-4-1");
+        assert_eq!(entries[1].0, "opus");
+        let _ = std::fs::remove_file(&ok_path);
+
+        let bad_path =
+            std::env::temp_dir().join(format!("kvguard-prices-bad-{}.json", std::process::id()));
+        std::fs::write(
+            &bad_path,
+            r#"{"custom":{"input":1.0,"cache_write":1.0,"cache_read":2.0}}"#,
+        )
+        .unwrap();
+        assert!(parse_overrides_file(&bad_path).is_err());
+        let _ = std::fs::remove_file(&bad_path);
     }
 }

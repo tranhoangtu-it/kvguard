@@ -81,6 +81,15 @@ impl HealCmdArgs {
     }
 }
 
+/// Output format for `kvguard diff`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, clap::ValueEnum)]
+pub enum DiffFormat {
+    #[default]
+    Human,
+    Json,
+    Markdown,
+}
+
 #[derive(Debug, Clone, Args)]
 pub struct DiffArgs {
     /// Baseline (earlier) request file: `.json` or `.jsonl` (supports `file.jsonl:LINE`).
@@ -107,7 +116,10 @@ pub struct DiffArgs {
     /// Exit 1 when estimated 5m bust waste exceeds this USD threshold.
     #[arg(long)]
     pub max_waste_usd: Option<f64>,
-    /// Output machine-readable JSON.
+    /// Output format (`human`, `json`, or `markdown`).
+    #[arg(long, value_enum, default_value_t = DiffFormat::Human)]
+    pub format: DiffFormat,
+    /// Output machine-readable JSON (shorthand for `--format json`).
     #[arg(long)]
     pub json: bool,
     #[command(flatten)]
@@ -115,6 +127,14 @@ pub struct DiffArgs {
 }
 
 impl DiffArgs {
+    pub fn effective_format(&self) -> DiffFormat {
+        if self.json {
+            DiffFormat::Json
+        } else {
+            self.format
+        }
+    }
+
     pub fn to_options(&self) -> crate::ci::DiffOptions {
         crate::ci::DiffOptions {
             parent: self.parent.clone(),
@@ -138,6 +158,9 @@ pub struct PricesArgs {
     /// JSON file overriding list prices (same format as the proxy's `--prices`).
     #[arg(long)]
     pub prices: Option<PathBuf>,
+    /// Validate a `--prices` JSON override file without applying it to any trace run.
+    #[arg(long, value_name = "FILE")]
+    pub validate: Option<PathBuf>,
     /// Output machine-readable JSON.
     #[arg(long)]
     pub json: bool,
@@ -440,5 +463,29 @@ mod tests {
             panic!("expected diff");
         };
         assert_eq!(diff_args.max_waste_usd, Some(0.05));
+        assert_eq!(diff_args.effective_format(), DiffFormat::Human);
+
+        let diff_md = Cli::try_parse_from([
+            "kvguard", "diff", "a.json", "b.json", "--format", "markdown",
+        ])
+        .expect("diff markdown");
+        let Some(Command::Diff(md_args)) = diff_md.command else {
+            panic!("expected diff");
+        };
+        assert_eq!(md_args.effective_format(), DiffFormat::Markdown);
+
+        let prices_val = Cli::try_parse_from([
+            "kvguard",
+            "prices",
+            "--validate",
+            "custom-prices.json",
+            "--json",
+        ])
+        .expect("prices validate");
+        let Some(Command::Prices(p_args)) = prices_val.command else {
+            panic!("expected prices");
+        };
+        assert_eq!(p_args.validate, Some(PathBuf::from("custom-prices.json")));
+        assert!(p_args.json);
     }
 }

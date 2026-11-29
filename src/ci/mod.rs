@@ -433,6 +433,55 @@ pub fn render_diff_json(outcome: &DiffOutcome) -> String {
     serde_json::to_string_pretty(outcome).expect("DiffOutcome serializes")
 }
 
+/// Format a GitHub-Flavored Markdown report for `kvguard diff --format markdown`.
+pub fn render_diff_markdown(outcome: &DiffOutcome) -> String {
+    let mut out = String::new();
+    let badge = match outcome.verdict {
+        "bust" => "❌ BUST",
+        "healed" => "⚡ HEALED",
+        _ => "✅ HIT",
+    };
+    let model = if outcome.model.is_empty() {
+        "(unknown)"
+    } else {
+        &outcome.model
+    };
+    let _ = writeln!(
+        out,
+        "### kvguard diff: {badge} (`{}` -> `{}`)\n",
+        outcome.parent_source, outcome.current_source
+    );
+    out.push_str("| metric | value |\n|---|---|\n");
+    let _ = writeln!(out, "| model | `{model}` |");
+    let _ = writeln!(
+        out,
+        "| reused / parent tokens | {} / {} (total prompt: {}) |",
+        outcome.est_reused_tokens, outcome.parent_tokens, outcome.est_prompt_tokens
+    );
+    if !outcome.heal_actions.is_empty() {
+        let _ = writeln!(out, "| healed | {} |", outcome.heal_actions.join(", "));
+    }
+    if let (Some(w5), Some(w1h)) = (outcome.est_waste_5m_usd, outcome.est_waste_1h_usd) {
+        let _ = writeln!(
+            out,
+            "| est. bust waste | ${w5:.4} (5m write) / ${w1h:.4} (1h write) |"
+        );
+    }
+    if let Some(d) = &outcome.diagnosis {
+        let _ = write!(
+            out,
+            "\n**Root cause:** {} at `{}` (token ~#{}; ~{} invalidated)\n\n```diff\n- {}\n+ {}\n```\n",
+            d.kind.label(),
+            d.json_path,
+            d.divergence_token,
+            d.invalidated_tokens,
+            single_line(&d.old_value),
+            single_line(&d.new_value),
+        );
+    }
+    out
+}
+
 fn load_single_input(spec: &str, api_override: Option<ApiKind>) -> Result<Input> {
     let (file_str, line_opt) = split_source_location(spec);
     let path = Path::new(file_str);
@@ -1109,6 +1158,11 @@ mod tests {
         .expect("diff");
         assert!(diff.exceeds_waste_budget(Some(0.0001)));
         assert!(!diff.exceeds_waste_budget(Some(5.0)));
+
+        let md_diff = render_diff_markdown(&diff);
+        assert!(md_diff.contains("### kvguard diff: ❌ BUST"));
+        assert!(md_diff.contains("| model | `claude-sonnet-4-5` |"));
+        assert!(md_diff.contains("```diff"));
 
         let _ = std::fs::remove_file(&trace);
     }

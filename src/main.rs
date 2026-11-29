@@ -8,7 +8,7 @@ use std::time::Duration;
 use anyhow::Result;
 use clap::Parser;
 
-use kvguard::cli::{Cli, Command, PricesArgs, ProxyArgs, StatusArgs};
+use kvguard::cli::{Cli, Command, DiffFormat, PricesArgs, ProxyArgs, StatusArgs};
 use kvguard::monitor::{Monitor, TurnStatus, render_status_line};
 use kvguard::pricing::{
     active_overrides, builtin_table, min_cacheable_tokens, price_for, saved_usd, wasted_usd,
@@ -67,10 +67,10 @@ async fn dispatch(cli: Cli) -> Result<ExitCode> {
                 kvguard::pricing::load_overrides(prices)?;
             }
             let outcome = ci::run_diff(&args.to_options())?;
-            if args.json {
-                println!("{}", ci::render_diff_json(&outcome));
-            } else {
-                print!("{}", ci::render_diff_human(&outcome));
+            match args.effective_format() {
+                DiffFormat::Json => println!("{}", ci::render_diff_json(&outcome)),
+                DiffFormat::Markdown => print!("{}", ci::render_diff_markdown(&outcome)),
+                DiffFormat::Human => print!("{}", ci::render_diff_human(&outcome)),
             }
             if (args.fail_on_bust && outcome.busted)
                 || outcome.exceeds_waste_budget(args.max_waste_usd)
@@ -107,6 +107,31 @@ async fn status(args: StatusArgs) -> Result<ExitCode> {
 
 fn print_prices(args: PricesArgs) -> Result<()> {
     use std::fmt::Write as _;
+
+    if let Some(validate_path) = args.validate.as_deref() {
+        let entries = kvguard::pricing::parse_overrides_file(validate_path)?;
+        if args.json {
+            let doc = serde_json::json!({
+                "valid": true,
+                "path": validate_path.display().to_string(),
+                "entries": entries.len(),
+                "models": entries.iter().map(|(pattern, price)| serde_json::json!({
+                    "pattern": pattern,
+                    "input": price.input,
+                    "cache_write": price.cache_write,
+                    "cache_read": price.cache_read,
+                })).collect::<Vec<_>>(),
+            });
+            println!("{}", serde_json::to_string_pretty(&doc)?);
+        } else {
+            println!(
+                "Valid prices file: {} ({} pattern(s))",
+                validate_path.display(),
+                entries.len()
+            );
+        }
+        return Ok(());
+    }
 
     if let Some(prices) = &args.prices {
         kvguard::pricing::load_overrides(prices)?;
