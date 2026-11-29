@@ -287,6 +287,9 @@ pub struct CheckArgs {
     /// Only list busted turns in Markdown/JSON rows while preserving overall summary totals.
     #[arg(long)]
     pub only_busts: bool,
+    /// Emit overall check metrics and verdict without per-row Markdown/JSON tables.
+    #[arg(long)]
+    pub summary_only: bool,
     /// Apply heal rules before analysis.
     #[arg(long)]
     pub heal: bool,
@@ -317,6 +320,7 @@ impl CheckArgs {
             fail_on_bust: self.fail_on_bust,
             max_waste_usd: self.max_waste_usd,
             only_busts: self.only_busts,
+            summary_only: self.summary_only,
             heal: self.heal,
             heal_options: self.heal_rules.options(),
             api: self.api,
@@ -442,13 +446,21 @@ mod tests {
         assert_eq!(check_args.max_waste_usd, Some(0.25));
         assert_eq!(check_args.to_options().max_waste_usd, Some(0.25));
 
-        let filtered_cli = Cli::try_parse_from(["kvguard", "check", "trace.jsonl", "--only-busts"])
-            .expect("check only busts");
+        let filtered_cli = Cli::try_parse_from([
+            "kvguard",
+            "check",
+            "trace.jsonl",
+            "--only-busts",
+            "--summary-only",
+        ])
+        .expect("check only busts and summary only");
         let Some(Command::Check(filtered_args)) = filtered_cli.command else {
             panic!("expected check");
         };
         assert!(filtered_args.only_busts);
         assert!(filtered_args.to_options().only_busts);
+        assert!(filtered_args.summary_only);
+        assert!(filtered_args.to_options().summary_only);
 
         let diff_cli = Cli::try_parse_from([
             "kvguard",

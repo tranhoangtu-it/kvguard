@@ -34,6 +34,8 @@ pub struct CheckOptions {
     pub max_waste_usd: Option<f64>,
     /// Only include busted turns in per-row Markdown/JSON tables while preserving totals.
     pub only_busts: bool,
+    /// Omit per-row tables/diffs in Markdown and JSON output, keeping overall KPIs and verdict.
+    pub summary_only: bool,
     /// Apply heal rules before analysis (simulates `kvguard --heal` against a local backend).
     pub heal: bool,
     pub heal_options: HealOptions,
@@ -584,6 +586,18 @@ pub fn render_markdown(report: &CheckReport, opts: &CheckOptions) -> String {
         report.busts(),
         report.reuse_rate() * 100.0
     );
+    if opts.summary_only {
+        let _ = writeln!(out, "- Requests: {}", report.rows.len());
+        let _ = writeln!(out, "- Busts: {}", report.busts());
+        let _ = writeln!(out, "- Prefix reuse: {:.1}%", report.reuse_rate() * 100.0);
+        let _ = writeln!(
+            out,
+            "- Estimated bust waste: ${:.4}",
+            report.total_waste_usd()
+        );
+        out.push_str(&result_line(report, opts));
+        return out;
+    }
     out.push_str(
         "| # | source | branch | verdict | reused / parent prefix (est. tokens) | root cause |\n",
     );
@@ -634,42 +648,46 @@ pub fn render_markdown(report: &CheckReport, opts: &CheckOptions) -> String {
 
 /// Machine-readable JSON report for `kvguard check --format json`.
 pub fn render_json(report: &CheckReport, opts: &CheckOptions) -> String {
-    let rows: Vec<Value> = report
-        .rows
-        .iter()
-        .filter(|row| !opts.only_busts || row.is_bust())
-        .map(|row| {
-            let kind = match row.kind {
-                MatchKind::NewBranch => "new_branch",
-                MatchKind::Mutation => "mutation",
-                MatchKind::Continuation if row.heal_actions.is_empty() => "hit",
-                MatchKind::Continuation => "healed",
-            };
-            let diagnosis = row.diagnosis.as_ref().map(|d| {
+    let rows: Vec<Value> = if opts.summary_only {
+        Vec::new()
+    } else {
+        report
+            .rows
+            .iter()
+            .filter(|row| !opts.only_busts || row.is_bust())
+            .map(|row| {
+                let kind = match row.kind {
+                    MatchKind::NewBranch => "new_branch",
+                    MatchKind::Mutation => "mutation",
+                    MatchKind::Continuation if row.heal_actions.is_empty() => "hit",
+                    MatchKind::Continuation => "healed",
+                };
+                let diagnosis = row.diagnosis.as_ref().map(|d| {
+                    json!({
+                        "kind": d.kind.label(),
+                        "json_path": d.json_path,
+                        "divergence_token": d.divergence_token,
+                        "parent_tokens": d.parent_tokens,
+                        "invalidated_tokens": d.invalidated_tokens,
+                    })
+                });
                 json!({
-                    "kind": d.kind.label(),
-                    "json_path": d.json_path,
-                    "divergence_token": d.divergence_token,
-                    "parent_tokens": d.parent_tokens,
-                    "invalidated_tokens": d.invalidated_tokens,
+                    "index": row.index,
+                    "source": row.source,
+                    "branch": row.branch,
+                    "model": row.model,
+                    "kind": kind,
+                    "busted": row.is_bust(),
+                    "heal_actions": row.heal_actions,
+                    "est_prompt_tokens": row.est_prompt_tokens,
+                    "est_reused_tokens": row.est_reused_tokens,
+                    "parent_prefix_tokens": row.parent_prefix_tokens,
+                    "est_waste_usd": row.est_waste_usd(),
+                    "diagnosis": diagnosis,
                 })
-            });
-            json!({
-                "index": row.index,
-                "source": row.source,
-                "branch": row.branch,
-                "model": row.model,
-                "kind": kind,
-                "busted": row.is_bust(),
-                "heal_actions": row.heal_actions,
-                "est_prompt_tokens": row.est_prompt_tokens,
-                "est_reused_tokens": row.est_reused_tokens,
-                "parent_prefix_tokens": row.parent_prefix_tokens,
-                "est_waste_usd": row.est_waste_usd(),
-                "diagnosis": diagnosis,
             })
-        })
-        .collect();
+            .collect()
+    };
     let exit_code = report.exit_code(opts);
     let doc = json!({
         "requests": report.rows.len(),
@@ -677,6 +695,7 @@ pub fn render_json(report: &CheckReport, opts: &CheckOptions) -> String {
         "reuse_rate": report.reuse_rate(),
         "est_waste_usd": report.total_waste_usd(),
         "max_waste_usd": opts.max_waste_usd,
+        "summary_only": opts.summary_only,
         "passed": exit_code == 0,
         "exit_code": exit_code,
         "rows": rows,
@@ -750,7 +769,7 @@ pub fn render_sarif(report: &CheckReport, opts: &CheckOptions) -> String {
 }
 
 /// JUnit XML report for CI test-result dashboards (`kvguard check --format junit`).
-pub fn render_junit(report: &CheckReport, _opts: &CheckOptions) -> String {
+pub fn render_junit(report: &CheckReport, opts: &CheckOptions) -> String {
     let mut out = String::new();
     let failures = report.busts();
     out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
@@ -764,35 +783,55 @@ pub fn render_junit(report: &CheckReport, _opts: &CheckOptions) -> String {
         "  <testsuite name=\"kvguard.check\" tests=\"{}\" failures=\"{failures}\">",
         report.rows.len()
     );
-    for row in &report.rows {
+    for row in report
+        .rows
+        .iter()
+        .filter(|r| !opts.only_busts || r.is_bust())
+    {
         let name = format!("#{} {}", row.index, row.source);
         if row.is_bust() {
-            let (kind, msg) = match &row.diagnosis {
-                Some(d) => (
-                    d.kind.label().to_string(),
-                    format!(
-                        "{} at {} (~{} tokens invalidated)",
-                        d.kind.label(),
-                        d.json_path,
-                        d.invalidated_tokens
-                    ),
-                ),
-                None => (
-                    "prefix_mutation".to_string(),
-                    format!("prompt prefix mutated in {} ({})", row.branch, row.source),
-                ),
-            };
             let _ = writeln!(
                 out,
                 "    <testcase name=\"{}\" classname=\"kvguard.check\">",
                 xml_escape(&name)
             );
-            let _ = writeln!(
-                out,
-                "      <failure type=\"{}\" message=\"{}\"/>",
-                xml_escape(&kind),
-                xml_escape(&msg)
-            );
+            match &row.diagnosis {
+                Some(d) => {
+                    let kind = d.kind.label();
+                    let msg = format!(
+                        "{} at {} (~{} tokens invalidated)",
+                        kind, d.json_path, d.invalidated_tokens
+                    );
+                    let waste_note = row
+                        .est_waste_usd()
+                        .map(|usd| format!(" (est. waste ${usd:.4})"))
+                        .unwrap_or_default();
+                    let body = format!(
+                        "Divergence at token ~#{}/{} at {}{}\n- {}\n+ {}",
+                        d.divergence_token,
+                        d.parent_tokens,
+                        d.json_path,
+                        waste_note,
+                        single_line(&d.parent_excerpt),
+                        single_line(&d.current_excerpt)
+                    );
+                    let _ = writeln!(
+                        out,
+                        "      <failure type=\"{}\" message=\"{}\">{}</failure>",
+                        xml_escape(kind),
+                        xml_escape(&msg),
+                        xml_escape(&body)
+                    );
+                }
+                None => {
+                    let msg = format!("prompt prefix mutated in {} ({})", row.branch, row.source);
+                    let _ = writeln!(
+                        out,
+                        "      <failure type=\"prefix_mutation\" message=\"{}\"/>",
+                        xml_escape(&msg)
+                    );
+                }
+            }
             out.push_str("    </testcase>\n");
         } else {
             let _ = writeln!(
@@ -992,6 +1031,32 @@ mod tests {
             junit.contains("<testcase name=\"#1 trace.jsonl:1\" classname=\"kvguard.check\"/>")
         );
         assert!(junit.contains("<failure type=\"history message mutated\""));
+        assert!(junit.contains("Divergence at token ~#200/1200 at messages[1].content"));
+        assert!(junit.contains("- a\n+ b</failure>"));
+
+        let summary_opts = CheckOptions {
+            fail_on_bust: true,
+            summary_only: true,
+            only_busts: true,
+            ..CheckOptions::default()
+        };
+        let md_summary = render_markdown(&report, &summary_opts);
+        assert!(md_summary.contains("- Requests: 2"));
+        assert!(md_summary.contains("- Busts: 1"));
+        assert!(md_summary.contains("**Result: FAIL**"));
+        assert!(!md_summary.contains("| # | source |"));
+
+        let json_summary: Value =
+            serde_json::from_str(&render_json(&report, &summary_opts)).unwrap();
+        assert_eq!(json_summary["summary_only"], true);
+        assert_eq!(json_summary["requests"], 2);
+        assert_eq!(json_summary["busts"], 1);
+        assert_eq!(json_summary["rows"].as_array().unwrap().len(), 0);
+
+        let junit_busts_only = render_junit(&report, &summary_opts);
+        assert!(junit_busts_only.contains("tests=\"2\" failures=\"1\""));
+        assert!(!junit_busts_only.contains("#1 trace.jsonl:1"));
+        assert!(junit_busts_only.contains("#2 trace.jsonl:2"));
     }
 
     #[test]
