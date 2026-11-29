@@ -1373,3 +1373,50 @@ fn test_prices_min_input_and_hermes_phi4_olmo_aya_pricing() {
         .expect("prices invalid bounds");
     assert_ne!(bad_bounds.status.code(), Some(0));
 }
+
+#[test]
+fn test_prices_max_read_and_step_doubao_hunyuan_ernie_pricing() {
+    for (pattern, expected_input, expected_read) in [
+        ("step-2-16k", 1.50, 0.30),
+        ("doubao-1.5-pro", 0.11, 0.028),
+        ("hunyuan-turbos", 0.11, 0.028),
+        ("ernie-4.5", 0.55, 0.14),
+    ] {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+            .args(["prices", "--filter", pattern, "--json"])
+            .output()
+            .expect("prices new model filter");
+        assert_eq!(out.status.code(), Some(0));
+        let doc: Value = serde_json::from_slice(&out.stdout).expect("valid model json");
+        let rows = doc["models"].as_array().expect("models array");
+        assert!(
+            rows.iter().any(|r| r["pattern"] == pattern
+                && r["input"] == expected_input
+                && r["cache_read"] == expected_read),
+            "missing expected pricing for {pattern}: {doc}"
+        );
+    }
+
+    let read_out = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args(["prices", "--max-read", "0.03", "--sort", "read", "--json"])
+        .output()
+        .expect("prices --max-read");
+    assert_eq!(read_out.status.code(), Some(0));
+    let doc: Value = serde_json::from_slice(&read_out.stdout).expect("valid max-read json");
+    let rows = doc["models"].as_array().expect("models array");
+    assert!(!rows.is_empty());
+    assert!(
+        rows.iter()
+            .all(|r| r["cache_read"].as_f64().unwrap() <= 0.03)
+    );
+    assert!(
+        rows.iter()
+            .any(|r| r["pattern"] == "doubao-1.5-pro" || r["pattern"] == "hunyuan-turbos")
+    );
+
+    let neg_read = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args(["prices", "--max-read", "-0.01"])
+        .output()
+        .expect("prices negative --max-read");
+    assert_ne!(neg_read.status.code(), Some(0));
+}

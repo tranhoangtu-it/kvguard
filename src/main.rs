@@ -137,6 +137,13 @@ fn csv_field(value: &str) -> String {
     }
 }
 
+fn validate_non_neg_usd(flag: &str, value: f64) -> Result<f64> {
+    if !value.is_finite() || value < 0.0 {
+        anyhow::bail!("{flag} must be a finite non-negative USD amount, got {value}");
+    }
+    Ok(value)
+}
+
 fn print_prices(args: PricesArgs) -> Result<()> {
     use std::fmt::Write as _;
 
@@ -253,29 +260,28 @@ fn print_prices(args: PricesArgs) -> Result<()> {
     }
 
     if let Some(min_sav) = args.min_savings {
-        if !min_sav.is_finite() || min_sav < 0.0 {
-            anyhow::bail!("--min-savings must be a finite non-negative USD amount, got {min_sav}");
-        }
-        entries.retain(|(_, price, _)| (price.input - price.cache_read) >= min_sav);
+        let bound = validate_non_neg_usd("--min-savings", min_sav)?;
+        entries.retain(|(_, price, _)| (price.input - price.cache_read) >= bound);
     }
 
     if let Some(min_in) = args.min_input {
-        if !min_in.is_finite() || min_in < 0.0 {
-            anyhow::bail!("--min-input must be a finite non-negative USD amount, got {min_in}");
-        }
-        entries.retain(|(_, price, _)| price.input >= min_in);
+        let bound = validate_non_neg_usd("--min-input", min_in)?;
+        entries.retain(|(_, price, _)| price.input >= bound);
     }
 
     if let Some(max_in) = args.max_input {
-        if !max_in.is_finite() || max_in < 0.0 {
-            anyhow::bail!("--max-input must be a finite non-negative USD amount, got {max_in}");
-        }
+        let bound = validate_non_neg_usd("--max-input", max_in)?;
         if let Some(min_in) = args.min_input
-            && min_in > max_in
+            && min_in > bound
         {
-            anyhow::bail!("--min-input ({min_in}) cannot exceed --max-input ({max_in})");
+            anyhow::bail!("--min-input ({min_in}) cannot exceed --max-input ({bound})");
         }
-        entries.retain(|(_, price, _)| price.input <= max_in);
+        entries.retain(|(_, price, _)| price.input <= bound);
+    }
+
+    if let Some(max_rd) = args.max_read {
+        let bound = validate_non_neg_usd("--max-read", max_rd)?;
+        entries.retain(|(_, price, _)| price.cache_read <= bound);
     }
 
     match args.sort {

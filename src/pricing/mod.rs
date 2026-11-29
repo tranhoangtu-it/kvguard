@@ -160,6 +160,10 @@ const PRICE_TABLE: &[(&str, Price)] = &[
     ("aya-expanse-32b", openai(0.50, 0.125)),
     ("hermes-3-70b", openai(0.40, 0.10)),
     ("phi-4", openai(0.07, 0.0175)),
+    ("step-2-16k", openai(1.50, 0.30)),
+    ("doubao-1.5-pro", openai(0.11, 0.028)),
+    ("hunyuan-turbos", openai(0.11, 0.028)),
+    ("ernie-4.5", openai(0.55, 0.14)),
 ];
 
 /// Look up a price by model id (case-insensitive substring match).
