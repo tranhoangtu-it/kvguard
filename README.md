@@ -140,7 +140,7 @@ The defensible use of kvguard: catch cache regressions in code review, before th
 
 ```bash
 kvguard --record trace.jsonl -- my-agent run-scenario   # record once, commit the trace
-kvguard check trace.jsonl --fail-on-bust --min-hit-rate 0.95
+kvguard check trace.jsonl --fail-on-bust --min-hit-rate 0.95 --max-waste-usd 0.50
 kvguard check trace.jsonl --format json                 # machine-readable CI summary
 kvguard check trace.jsonl --format sarif -o kvguard.sarif
 kvguard check trace.jsonl --format junit -o kvguard.xml
@@ -189,6 +189,7 @@ Toggling heal mid-session rebuilds the prefix once — expected, and shown in th
 
 ```bash
 kvguard status --line                                         # kvguard 🔍 97% hit · $4.82 saved · 1 bust
+kvguard status --json                                         # live totals & recent turns JSON snapshot
 curl -s -H "x-kvguard-token: $KVGUARD_TOKEN" http://127.0.0.1:4141/__kvguard/metrics
 ```
 

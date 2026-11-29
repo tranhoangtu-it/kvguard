@@ -151,6 +151,9 @@ pub struct StatusArgs {
     /// One compact line; prints `kvguard off` (exit 0) when no proxy is running.
     #[arg(long)]
     pub line: bool,
+    /// Output machine-readable JSON snapshot from the running proxy.
+    #[arg(long, conflicts_with = "line")]
+    pub json: bool,
 }
 
 /// Heal-rule flags shared by the proxy and `check`.
@@ -252,6 +255,9 @@ pub struct CheckArgs {
     /// Fail when any request breaks its parent's prefix.
     #[arg(long)]
     pub fail_on_bust: bool,
+    /// Fail when total estimated bust waste exceeds this USD threshold.
+    #[arg(long)]
+    pub max_waste_usd: Option<f64>,
     /// Apply heal rules before analysis.
     #[arg(long)]
     pub heal: bool,
@@ -280,6 +286,7 @@ impl CheckArgs {
             inputs: self.files.clone(),
             min_hit_rate: self.min_hit_rate,
             fail_on_bust: self.fail_on_bust,
+            max_waste_usd: self.max_waste_usd,
             heal: self.heal,
             heal_options: self.heal_rules.options(),
             api: self.api,
@@ -385,5 +392,24 @@ mod tests {
         assert!(args.heal_rules.pin_timestamps);
         assert!(args.json);
         assert_eq!(args.output, Some(PathBuf::from("healed.json")));
+    }
+
+    #[test]
+    fn parses_status_json_and_check_max_waste_usd() {
+        let status_cli = Cli::try_parse_from(["kvguard", "status", "--json"]).expect("status json");
+        let Some(Command::Status(status_args)) = status_cli.command else {
+            panic!("expected status");
+        };
+        assert!(status_args.json);
+        assert!(!status_args.line);
+
+        let check_cli =
+            Cli::try_parse_from(["kvguard", "check", "trace.jsonl", "--max-waste-usd", "0.25"])
+                .expect("check max waste");
+        let Some(Command::Check(check_args)) = check_cli.command else {
+            panic!("expected check");
+        };
+        assert_eq!(check_args.max_waste_usd, Some(0.25));
+        assert_eq!(check_args.to_options().max_waste_usd, Some(0.25));
     }
 }

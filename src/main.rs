@@ -89,10 +89,11 @@ async fn dispatch(cli: Cli) -> Result<ExitCode> {
     }
 }
 
-/// `kvguard status`: totals of a running proxy, as a summary or a single status line.
+/// `kvguard status`: totals of a running proxy, as a summary, JSON snapshot, or a single status line.
 async fn status(args: StatusArgs) -> Result<ExitCode> {
     let (url, token) = tui::resolve_target(args.url, args.token);
     match tui::DataSource::remote(&url, token).fetch().await {
+        Ok(snapshot) if args.json => println!("{}", serde_json::to_string_pretty(&snapshot)?),
         Ok(snapshot) if args.line => println!("{}", render_status_line(&snapshot)),
         Ok(snapshot) => print!("{}", wrapper::render_summary(&snapshot)),
         // A status line must never break the prompt it is embedded in.

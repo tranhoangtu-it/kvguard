@@ -30,6 +30,8 @@ pub struct CheckOptions {
     pub inputs: Vec<String>,
     pub min_hit_rate: Option<f64>,
     pub fail_on_bust: bool,
+    /// Fail when total estimated bust waste across the check exceeds this USD threshold.
+    pub max_waste_usd: Option<f64>,
     /// Apply heal rules before analysis (simulates `kvguard --heal` against a local backend).
     pub heal: bool,
     pub heal_options: HealOptions,
@@ -96,11 +98,19 @@ impl CheckReport {
         }
     }
 
+    /// Total estimated USD wasted across all busted turns in this report.
+    pub fn total_waste_usd(&self) -> f64 {
+        self.rows.iter().filter_map(CheckRow::est_waste_usd).sum()
+    }
+
     /// Process exit code for CI.
     pub fn exit_code(&self, opts: &CheckOptions) -> u8 {
         let busted = opts.fail_on_bust && self.busts() > 0;
         let below = opts.min_hit_rate.is_some_and(|min| self.reuse_rate() < min);
-        u8::from(busted || below)
+        let over_budget = opts
+            .max_waste_usd
+            .is_some_and(|max| self.total_waste_usd() > max);
+        u8::from(busted || below || over_budget)
     }
 }
 
@@ -602,6 +612,8 @@ pub fn render_json(report: &CheckReport, opts: &CheckOptions) -> String {
         "requests": report.rows.len(),
         "busts": report.busts(),
         "reuse_rate": report.reuse_rate(),
+        "est_waste_usd": report.total_waste_usd(),
+        "max_waste_usd": opts.max_waste_usd,
         "passed": exit_code == 0,
         "exit_code": exit_code,
         "rows": rows,
@@ -767,6 +779,12 @@ fn result_line(report: &CheckReport, opts: &CheckOptions) -> String {
             "prefix reuse {:.1}% below --min-hit-rate {:.1}%",
             report.reuse_rate() * 100.0,
             min * 100.0
+        ));
+    }
+    let total_waste = report.total_waste_usd();
+    if let Some(max) = opts.max_waste_usd.filter(|max| total_waste > *max) {
+        reasons.push(format!(
+            "estimated bust waste ${total_waste:.4} exceeds --max-waste-usd ${max:.4}"
         ));
     }
     if reasons.is_empty() {
@@ -1010,5 +1028,50 @@ mod tests {
         assert!(raw_out.get("heal_actions").is_none());
         assert_eq!(raw_out["tools"][0]["name"], "alpha");
         let _ = std::fs::remove_file(&req_path);
+    }
+
+    #[test]
+    fn max_waste_usd_gate_fails_only_when_budget_exceeded() {
+        let trace =
+            std::env::temp_dir().join(format!("kvguard-budget-{}.jsonl", std::process::id()));
+        let turn1 = json!({
+            "model": "claude-sonnet-4-5",
+            "system": "You are helpful and verbose. ".repeat(200),
+            "messages": [{"role": "user", "content": "Hello"}]
+        });
+        let turn2 = json!({
+            "model": "claude-sonnet-4-5",
+            "system": "You are helpful and changed. ".repeat(200),
+            "messages": [
+                {"role": "user", "content": "Hello"},
+                {"role": "assistant", "content": "Hi"},
+                {"role": "user", "content": "Next"}
+            ]
+        });
+        std::fs::write(&trace, format!("{turn1}\n{turn2}\n")).unwrap();
+
+        let pass_opts = CheckOptions {
+            inputs: vec![trace.display().to_string()],
+            max_waste_usd: Some(5.0),
+            ..CheckOptions::default()
+        };
+        let report = run_check(&pass_opts).expect("check");
+        assert!(report.total_waste_usd() > 0.0);
+        assert_eq!(report.exit_code(&pass_opts), 0);
+
+        let fail_opts = CheckOptions {
+            inputs: vec![trace.display().to_string()],
+            max_waste_usd: Some(0.0001),
+            ..CheckOptions::default()
+        };
+        assert_eq!(report.exit_code(&fail_opts), 1);
+        assert!(render_markdown(&report, &fail_opts).contains("--max-waste-usd"));
+
+        let parsed: Value = serde_json::from_str(&render_json(&report, &fail_opts)).unwrap();
+        assert_eq!(parsed["passed"], false);
+        assert!(parsed["est_waste_usd"].as_f64().unwrap() > 0.0001);
+        assert_eq!(parsed["max_waste_usd"], 0.0001);
+
+        let _ = std::fs::remove_file(&trace);
     }
 }
