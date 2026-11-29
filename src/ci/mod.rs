@@ -705,44 +705,20 @@ pub fn render_json(report: &CheckReport, opts: &CheckOptions) -> String {
     rendered
 }
 
-/// SARIF 2.1.0 report for code-scanning integrations (`kvguard check --format sarif`).
-pub fn render_sarif(report: &CheckReport, opts: &CheckOptions) -> String {
-    let results: Vec<Value> = report
-        .rows
-        .iter()
-        .filter(|row| row.is_bust())
-        .map(|row| {
-            let (uri, line) = split_source_location(&row.source);
-            let message = match &row.diagnosis {
-                Some(d) => format!(
-                    "{} at `{}` (~{} tokens invalidated)",
-                    d.kind.label(),
-                    d.json_path,
-                    d.invalidated_tokens
-                ),
-                None => format!(
-                    "prompt prefix mutated in request #{} ({})",
-                    row.index, row.source
-                ),
-            };
-            let physical = match line {
-                Some(start_line) => json!({
-                    "artifactLocation": { "uri": uri },
-                    "region": { "startLine": start_line }
-                }),
-                None => json!({
-                    "artifactLocation": { "uri": uri }
-                }),
-            };
-            json!({
-                "ruleId": "KVGUARD001",
-                "level": "error",
-                "message": { "text": message },
-                "locations": [{ "physicalLocation": physical }]
-            })
-        })
-        .collect();
+fn sarif_physical_location(source: &str) -> Value {
+    let (uri, line) = split_source_location(source);
+    match line {
+        Some(start_line) => json!({
+            "artifactLocation": { "uri": uri },
+            "region": { "startLine": start_line }
+        }),
+        None => json!({
+            "artifactLocation": { "uri": uri }
+        }),
+    }
+}
 
+fn sarif_envelope(results: Vec<Value>, execution_successful: bool) -> String {
     let sarif = json!({
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
         "version": "2.1.0",
@@ -759,13 +735,110 @@ pub fn render_sarif(report: &CheckReport, opts: &CheckOptions) -> String {
                     }]
                 }
             },
-            "invocations": [{ "executionSuccessful": report.exit_code(opts) == 0 }],
+            "invocations": [{ "executionSuccessful": execution_successful }],
             "results": results
         }]
     });
     let mut rendered = serde_json::to_string_pretty(&sarif).unwrap_or_else(|_| "{}".to_string());
     rendered.push('\n');
     rendered
+}
+
+/// SARIF 2.1.0 report for code-scanning integrations (`kvguard check --format sarif`).
+pub fn render_sarif(report: &CheckReport, opts: &CheckOptions) -> String {
+    let results: Vec<Value> = report
+        .rows
+        .iter()
+        .filter(|row| row.is_bust())
+        .map(|row| {
+            let message = match &row.diagnosis {
+                Some(d) => format!(
+                    "{} at `{}` (~{} tokens invalidated)",
+                    d.kind.label(),
+                    d.json_path,
+                    d.invalidated_tokens
+                ),
+                None => format!(
+                    "prompt prefix mutated in request #{} ({})",
+                    row.index, row.source
+                ),
+            };
+            let properties = match &row.diagnosis {
+                Some(d) => json!({
+                    "kind": d.kind.label(),
+                    "json_path": d.json_path,
+                    "divergence_token": d.divergence_token,
+                    "invalidated_tokens": d.invalidated_tokens,
+                    "model": row.model,
+                    "est_waste_usd": row.est_waste_usd(),
+                }),
+                None => json!({
+                    "kind": "prefix_mutation",
+                    "model": row.model,
+                    "est_waste_usd": row.est_waste_usd(),
+                }),
+            };
+            json!({
+                "ruleId": "KVGUARD001",
+                "level": "error",
+                "message": { "text": message },
+                "locations": [{ "physicalLocation": sarif_physical_location(&row.source) }],
+                "properties": properties
+            })
+        })
+        .collect();
+
+    sarif_envelope(results, report.exit_code(opts) == 0)
+}
+
+/// SARIF 2.1.0 report for a pairwise diff (`kvguard diff --format sarif`).
+pub fn render_diff_sarif(outcome: &DiffOutcome) -> String {
+    let results = if outcome.busted {
+        let message = match &outcome.diagnosis {
+            Some(d) => format!(
+                "{} at `{}` (~{} tokens invalidated between `{}` and `{}`)",
+                d.kind.label(),
+                d.json_path,
+                d.invalidated_tokens,
+                outcome.parent_source,
+                outcome.current_source,
+            ),
+            None => format!(
+                "prompt prefix busted between `{}` and `{}`",
+                outcome.parent_source, outcome.current_source
+            ),
+        };
+        let properties = match &outcome.diagnosis {
+            Some(d) => json!({
+                "parent_source": outcome.parent_source,
+                "kind": d.kind.label(),
+                "json_path": d.json_path,
+                "divergence_token": d.divergence_token,
+                "invalidated_tokens": d.invalidated_tokens,
+                "model": outcome.model,
+                "est_waste_5m_usd": outcome.est_waste_5m_usd,
+                "est_waste_1h_usd": outcome.est_waste_1h_usd,
+            }),
+            None => json!({
+                "parent_source": outcome.parent_source,
+                "kind": "prefix_mutation",
+                "model": outcome.model,
+                "est_waste_5m_usd": outcome.est_waste_5m_usd,
+                "est_waste_1h_usd": outcome.est_waste_1h_usd,
+            }),
+        };
+        vec![json!({
+            "ruleId": "KVGUARD001",
+            "level": "error",
+            "message": { "text": message },
+            "locations": [{ "physicalLocation": sarif_physical_location(&outcome.current_source) }],
+            "properties": properties
+        })]
+    } else {
+        Vec::new()
+    };
+
+    sarif_envelope(results, !outcome.busted)
 }
 
 /// JUnit XML report for CI test-result dashboards (`kvguard check --format junit`).
@@ -1228,6 +1301,43 @@ mod tests {
         assert!(md_diff.contains("### kvguard diff: ❌ BUST"));
         assert!(md_diff.contains("| model | `claude-sonnet-4-5` |"));
         assert!(md_diff.contains("```diff"));
+
+        let sarif_bust: Value = serde_json::from_str(&render_diff_sarif(&diff)).unwrap();
+        assert_eq!(sarif_bust["version"], "2.1.0");
+        assert_eq!(
+            sarif_bust["runs"][0]["invocations"][0]["executionSuccessful"],
+            false
+        );
+        assert_eq!(sarif_bust["runs"][0]["results"][0]["ruleId"], "KVGUARD001");
+        assert_eq!(
+            sarif_bust["runs"][0]["results"][0]["properties"]["model"],
+            "claude-sonnet-4-5"
+        );
+        assert!(
+            sarif_bust["runs"][0]["results"][0]["properties"]["invalidated_tokens"]
+                .as_u64()
+                .unwrap()
+                > 0
+        );
+
+        let check_sarif: Value = serde_json::from_str(&render_sarif(&report, &fail_opts)).unwrap();
+        assert_eq!(
+            check_sarif["runs"][0]["results"][0]["properties"]["kind"],
+            "system prompt changed"
+        );
+
+        let hit_diff = run_diff(&DiffOptions {
+            parent: format!("{}:1", trace.display()),
+            current: format!("{}:1", trace.display()),
+            ..DiffOptions::default()
+        })
+        .expect("hit diff");
+        let sarif_hit: Value = serde_json::from_str(&render_diff_sarif(&hit_diff)).unwrap();
+        assert_eq!(
+            sarif_hit["runs"][0]["invocations"][0]["executionSuccessful"],
+            true
+        );
+        assert_eq!(sarif_hit["runs"][0]["results"].as_array().unwrap().len(), 0);
 
         let _ = std::fs::remove_file(&trace);
     }

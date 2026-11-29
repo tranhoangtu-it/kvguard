@@ -67,11 +67,17 @@ async fn dispatch(cli: Cli) -> Result<ExitCode> {
                 kvguard::pricing::load_overrides(prices)?;
             }
             let outcome = ci::run_diff(&args.to_options())?;
-            match args.effective_format() {
-                DiffFormat::Json => println!("{}", ci::render_diff_json(&outcome)),
-                DiffFormat::Markdown => print!("{}", ci::render_diff_markdown(&outcome)),
-                DiffFormat::Human => print!("{}", ci::render_diff_human(&outcome)),
-            }
+            let rendered = match args.effective_format() {
+                DiffFormat::Json => {
+                    let mut out = ci::render_diff_json(&outcome);
+                    out.push('\n');
+                    out
+                }
+                DiffFormat::Markdown => ci::render_diff_markdown(&outcome),
+                DiffFormat::Sarif => ci::render_diff_sarif(&outcome),
+                DiffFormat::Human => ci::render_diff_human(&outcome),
+            };
+            write_or_print(args.output.as_deref(), &rendered)?;
             if (args.fail_on_bust && outcome.busted)
                 || outcome.exceeds_waste_budget(args.max_waste_usd)
             {

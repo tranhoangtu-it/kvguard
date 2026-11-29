@@ -147,6 +147,7 @@ kvguard check trace.jsonl --format json                 # machine-readable CI su
 kvguard check trace.jsonl --format sarif -o kvguard.sarif
 kvguard check trace.jsonl --format junit -o kvguard.xml
 kvguard diff turn1.json turn2.json --fail-on-bust --max-waste-usd 0.05 --format markdown
+kvguard diff turn1.json turn2.json --format sarif -o diff.sarif
 kvguard heal turn2.json -o turn2.healed.json            # canonicalize tools, schemas, and headers offline (--json for full report)
 kvguard prices --model claude-sonnet-4-5 --json         # inspect cache pricing (Claude, GPT, Gemini, DeepSeek) & bust costs
 kvguard prices --validate prices.json                   # validate custom --prices overrides file before running CI

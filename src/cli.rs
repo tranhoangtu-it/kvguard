@@ -88,6 +88,7 @@ pub enum DiffFormat {
     Human,
     Json,
     Markdown,
+    Sarif,
 }
 
 #[derive(Debug, Clone, Args)]
@@ -116,12 +117,15 @@ pub struct DiffArgs {
     /// Exit 1 when estimated 5m bust waste exceeds this USD threshold.
     #[arg(long)]
     pub max_waste_usd: Option<f64>,
-    /// Output format (`human`, `json`, or `markdown`).
+    /// Output format (`human`, `json`, `markdown`, or `sarif`).
     #[arg(long, value_enum, default_value_t = DiffFormat::Human)]
     pub format: DiffFormat,
     /// Output machine-readable JSON (shorthand for `--format json`).
     #[arg(long)]
     pub json: bool,
+    /// Write the diff report to this file instead of stdout.
+    #[arg(long, short = 'o')]
+    pub output: Option<PathBuf>,
     #[command(flatten)]
     pub heal_rules: HealArgs,
 }
@@ -485,6 +489,23 @@ mod tests {
             panic!("expected diff");
         };
         assert_eq!(md_args.effective_format(), DiffFormat::Markdown);
+
+        let diff_sarif = Cli::try_parse_from([
+            "kvguard",
+            "diff",
+            "a.json",
+            "b.json",
+            "--format",
+            "sarif",
+            "-o",
+            "diff.sarif",
+        ])
+        .expect("diff sarif");
+        let Some(Command::Diff(sarif_args)) = diff_sarif.command else {
+            panic!("expected diff");
+        };
+        assert_eq!(sarif_args.effective_format(), DiffFormat::Sarif);
+        assert_eq!(sarif_args.output, Some(PathBuf::from("diff.sarif")));
 
         let prices_val = Cli::try_parse_from([
             "kvguard",
