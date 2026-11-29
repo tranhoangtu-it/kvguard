@@ -77,6 +77,7 @@ async fn dispatch(cli: Cli) -> Result<ExitCode> {
                 }
                 DiffFormat::Markdown => ci::render_diff_markdown(&outcome),
                 DiffFormat::Sarif => ci::render_diff_sarif(&outcome),
+                DiffFormat::Junit => ci::render_diff_junit(&outcome),
                 DiffFormat::Human => ci::render_diff_human(&outcome),
             };
             write_or_print(args.output.as_deref(), &rendered)?;

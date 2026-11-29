@@ -994,6 +994,45 @@ pub fn render_diff_sarif(outcome: &DiffOutcome) -> String {
     sarif_envelope(results, !outcome.busted)
 }
 
+/// JUnit XML report for CI test-result dashboards (`kvguard diff --format junit`).
+pub fn render_diff_junit(outcome: &DiffOutcome) -> String {
+    let mut out = String::new();
+    let failures = usize::from(outcome.busted);
+    out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+    let _ = writeln!(out, "<testsuites tests=\"1\" failures=\"{failures}\">");
+    let _ = writeln!(
+        out,
+        "  <testsuite name=\"kvguard.diff\" tests=\"1\" failures=\"{failures}\">"
+    );
+    let name = format!("{} -> {}", outcome.parent_source, outcome.current_source);
+    if outcome.busted {
+        let _ = writeln!(
+            out,
+            "    <testcase name=\"{}\" classname=\"kvguard.diff\">",
+            xml_escape(&name)
+        );
+        let fallback = format!(
+            "prompt prefix mutated between {} and {}",
+            outcome.parent_source, outcome.current_source
+        );
+        append_junit_failure(
+            &mut out,
+            outcome.diagnosis.as_ref(),
+            outcome.est_waste_5m_usd,
+            &fallback,
+        );
+        out.push_str("    </testcase>\n");
+    } else {
+        let _ = writeln!(
+            out,
+            "    <testcase name=\"{}\" classname=\"kvguard.diff\"/>",
+            xml_escape(&name)
+        );
+    }
+    out.push_str("  </testsuite>\n</testsuites>\n");
+    out
+}
+
 /// JUnit XML report for CI test-result dashboards (`kvguard check --format junit`).
 pub fn render_junit(report: &CheckReport, opts: &CheckOptions) -> String {
     let mut out = String::new();
@@ -1021,43 +1060,13 @@ pub fn render_junit(report: &CheckReport, opts: &CheckOptions) -> String {
                 "    <testcase name=\"{}\" classname=\"kvguard.check\">",
                 xml_escape(&name)
             );
-            match &row.diagnosis {
-                Some(d) => {
-                    let kind = d.kind.label();
-                    let msg = format!(
-                        "{} at {} (~{} tokens invalidated)",
-                        kind, d.json_path, d.invalidated_tokens
-                    );
-                    let waste_note = row
-                        .est_waste_usd()
-                        .map(|usd| format!(" (est. waste ${usd:.4})"))
-                        .unwrap_or_default();
-                    let body = format!(
-                        "Divergence at token ~#{}/{} at {}{}\n- {}\n+ {}",
-                        d.divergence_token,
-                        d.parent_tokens,
-                        d.json_path,
-                        waste_note,
-                        single_line(&d.parent_excerpt),
-                        single_line(&d.current_excerpt)
-                    );
-                    let _ = writeln!(
-                        out,
-                        "      <failure type=\"{}\" message=\"{}\">{}</failure>",
-                        xml_escape(kind),
-                        xml_escape(&msg),
-                        xml_escape(&body)
-                    );
-                }
-                None => {
-                    let msg = format!("prompt prefix mutated in {} ({})", row.branch, row.source);
-                    let _ = writeln!(
-                        out,
-                        "      <failure type=\"prefix_mutation\" message=\"{}\"/>",
-                        xml_escape(&msg)
-                    );
-                }
-            }
+            let fallback = format!("prompt prefix mutated in {} ({})", row.branch, row.source);
+            append_junit_failure(
+                &mut out,
+                row.diagnosis.as_ref(),
+                row.est_waste_usd(),
+                &fallback,
+            );
             out.push_str("    </testcase>\n");
         } else {
             let _ = writeln!(
@@ -1069,6 +1078,49 @@ pub fn render_junit(report: &CheckReport, opts: &CheckOptions) -> String {
     }
     out.push_str("  </testsuite>\n</testsuites>\n");
     out
+}
+
+fn append_junit_failure(
+    out: &mut String,
+    diagnosis: Option<&Diagnosis>,
+    waste_usd: Option<f64>,
+    fallback_msg: &str,
+) {
+    match diagnosis {
+        Some(d) => {
+            let kind = d.kind.label();
+            let msg = format!(
+                "{} at {} (~{} tokens invalidated)",
+                kind, d.json_path, d.invalidated_tokens
+            );
+            let waste_note = waste_usd
+                .map(|usd| format!(" (est. waste ${usd:.4})"))
+                .unwrap_or_default();
+            let body = format!(
+                "Divergence at token ~#{}/{} at {}{}\n- {}\n+ {}",
+                d.divergence_token,
+                d.parent_tokens,
+                d.json_path,
+                waste_note,
+                single_line(&d.parent_excerpt),
+                single_line(&d.current_excerpt)
+            );
+            let _ = writeln!(
+                out,
+                "      <failure type=\"{}\" message=\"{}\">{}</failure>",
+                xml_escape(kind),
+                xml_escape(&msg),
+                xml_escape(&body)
+            );
+        }
+        None => {
+            let _ = writeln!(
+                out,
+                "      <failure type=\"prefix_mutation\" message=\"{}\"/>",
+                xml_escape(fallback_msg)
+            );
+        }
+    }
 }
 
 fn xml_escape(raw: &str) -> String {
@@ -1627,5 +1679,43 @@ mod tests {
             })
             .is_err()
         );
+
+        let clean_junit = render_diff_junit(&diff_healed);
+        assert!(
+            clean_junit.contains("<testsuite name=\"kvguard.diff\" tests=\"1\" failures=\"0\">")
+        );
+        assert!(
+            clean_junit
+                .contains("<testcase name=\"a.json -&gt; b.json\" classname=\"kvguard.diff\"/>")
+        );
+
+        let diff_busted = DiffOutcome {
+            verdict: "busted",
+            busted: true,
+            est_waste_5m_usd: Some(0.0125),
+            diagnosis: Some(crate::diff::Diagnosis {
+                kind: crate::diff::MutationKind::SystemPromptChanged,
+                json_path: "system".into(),
+                old_value: "\"old\"".into(),
+                new_value: "\"new\"".into(),
+                divergence_byte: 10,
+                divergence_token: 12,
+                parent_tokens: 100,
+                invalidated_tokens: 88,
+                parent_excerpt: "old & system".into(),
+                current_excerpt: "new <system>".into(),
+                parent_window: vec!["old".into()],
+                current_window: vec!["new".into()],
+                exact_tokens: false,
+            }),
+            ..diff_healed
+        };
+        let bust_junit = render_diff_junit(&diff_busted);
+        assert!(
+            bust_junit.contains("<testsuite name=\"kvguard.diff\" tests=\"1\" failures=\"1\">")
+        );
+        assert!(bust_junit.contains("<failure type=\"system prompt changed\""));
+        assert!(bust_junit.contains("est. waste $0.0125"));
+        assert!(bust_junit.contains("old &amp; system"));
     }
 }

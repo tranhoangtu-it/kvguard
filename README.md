@@ -149,9 +149,10 @@ kvguard check trace.jsonl --format sarif -o kvguard.sarif
 kvguard check trace.jsonl --format junit -o kvguard.xml
 kvguard diff turn1.json turn2.json --heal --fail-on-heal --fail-on-bust --min-hit-rate 0.95 --max-waste-usd 0.05 --format markdown
 kvguard diff turn1.json turn2.json --format sarif -o diff.sarif
+kvguard diff turn1.json turn2.json --format junit -o diff.xml
 kvguard heal turn2.json --check -o turn2.healed.json     # canonicalize tools/schemas/headers offline (exit 1 if changes needed)
 kvguard heal turn2.json --in-place                       # rewrite standalone request JSON in place only when changes are needed
-kvguard prices --filter nova --min-savings 0.15 --sort savings --json -o prices.json # inspect cache pricing (Claude, GPT, Gemini, DeepSeek, Grok 4, Devstral, Magistral, Nemotron, Jamba, Yi, Bamba, Arctic, Qwen, Mistral, Cohere, Llama, Amazon Nova)
+kvguard prices --filter nova --min-savings 0.15 --sort savings --json -o prices.json # inspect cache pricing (Claude, GPT, Gemini, DeepSeek, Grok 4, Devstral, Magistral, Nemotron, Jamba, Yi, Bamba, Arctic, Granite, Solar, Reka, Qwen, Mistral, Cohere, Llama, Amazon Nova)
 kvguard prices --validate prices.json                   # validate custom --prices overrides file before running CI
 ```
 

@@ -1250,3 +1250,77 @@ fn test_prices_exclude_filter_and_yi_arctic_bamba_pricing() {
     let patterns: Vec<&str> = rows.iter().filter_map(|r| r["pattern"].as_str()).collect();
     assert_eq!(patterns, vec!["yi-large"]);
 }
+
+#[test]
+fn test_diff_junit_format_and_granite_solar_reka_pricing() {
+    for (pattern, expected_input) in [
+        ("granite-3-8b", 0.20),
+        ("granite-3-2b", 0.10),
+        ("solar-pro", 0.15),
+        ("reka-core", 3.0),
+    ] {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+            .args(["prices", "--filter", pattern, "--json"])
+            .output()
+            .expect("prices new model filter");
+        assert_eq!(out.status.code(), Some(0));
+        let doc: Value = serde_json::from_slice(&out.stdout).expect("valid model json");
+        let rows = doc["models"].as_array().expect("models array");
+        assert!(
+            rows.iter()
+                .any(|r| r["pattern"] == pattern && r["input"] == expected_input),
+            "missing expected pricing for {pattern}: {doc}"
+        );
+    }
+
+    let dir = std::env::temp_dir().join(format!("kvguard-w24-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let before = dir.join("before.json");
+    let after = dir.join("after.json");
+    let padded_a: String = (0..120).map(|i| format!("tok{i} ")).collect();
+    let padded_b: String = (0..120).map(|i| format!("alt{i} ")).collect();
+    std::fs::write(
+        &before,
+        serde_json::to_vec(&json!({
+            "model": "claude-sonnet-4-5",
+            "system": padded_a,
+            "messages": [{"role": "user", "content": "hello"}]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        &after,
+        serde_json::to_vec(&json!({
+            "model": "claude-sonnet-4-5",
+            "system": padded_b,
+            "messages": [{"role": "user", "content": "hello"}]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args([
+            "diff",
+            before.to_str().unwrap(),
+            after.to_str().unwrap(),
+            "--format",
+            "junit",
+        ])
+        .output()
+        .expect("diff --format junit");
+    assert_eq!(out.status.code(), Some(0));
+    let xml = String::from_utf8(out.stdout).expect("utf8 xml");
+    assert!(
+        xml.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"),
+        "{xml}"
+    );
+    assert!(
+        xml.contains("name=\"kvguard.diff\" tests=\"1\" failures=\"1\""),
+        "{xml}"
+    );
+    assert!(xml.contains("<failure "), "{xml}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

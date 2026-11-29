@@ -95,6 +95,7 @@ pub enum DiffFormat {
     Json,
     Markdown,
     Sarif,
+    Junit,
 }
 
 #[derive(Debug, Clone, Args)]
@@ -129,7 +130,7 @@ pub struct DiffArgs {
     /// Exit 1 when prefix reuse rate drops below this value (0.0–1.0).
     #[arg(long)]
     pub min_hit_rate: Option<f64>,
-    /// Output format (`human`, `json`, `markdown`, or `sarif`).
+    /// Output format (`human`, `json`, `markdown`, `sarif`, or `junit`).
     #[arg(long, value_enum, default_value_t = DiffFormat::Human)]
     pub format: DiffFormat,
     /// Output machine-readable JSON (shorthand for `--format json`).
@@ -741,5 +742,13 @@ mod tests {
         assert_eq!(ep_args.filter.as_deref(), Some("yi"));
         assert_eq!(ep_args.exclude.as_deref(), Some("lightning"));
         assert_eq!(ep_args.effective_format(), PricesFormat::Json);
+
+        let diff_junit_cli =
+            Cli::try_parse_from(["kvguard", "diff", "a.json", "b.json", "--format", "junit"])
+                .expect("diff format junit");
+        let Some(Command::Diff(dj_args)) = diff_junit_cli.command else {
+            panic!("expected diff");
+        };
+        assert_eq!(dj_args.effective_format(), DiffFormat::Junit);
     }
 }
