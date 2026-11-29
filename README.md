@@ -197,6 +197,7 @@ Toggling heal mid-session rebuilds the prefix once — expected, and shown in th
 kvguard status --line                                         # kvguard 🔍 97% hit · $4.82 saved · 1 bust
 kvguard status --json                                         # live totals & recent turns JSON snapshot
 kvguard prices --sort savings --limit 10 --json               # top built-in cache savings per 1M tokens
+kvguard prices --prices custom.json --overrides-only --json   # inspect only custom pricing overrides
 curl -s -H "x-kvguard-token: $KVGUARD_TOKEN" http://127.0.0.1:4141/__kvguard/metrics
 ```
 

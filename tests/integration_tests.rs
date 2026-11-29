@@ -1068,3 +1068,52 @@ fn test_prices_limit_and_kimi_sonar_pricing() {
         .expect("prices limit 0");
     assert_eq!(zero_limit.status.code(), Some(2));
 }
+
+#[test]
+fn test_prices_overrides_only_and_glm_minimax_pixtral_pricing() {
+    let dir = std::env::temp_dir().join(format!("kvguard-w20-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+    let prices_path = dir.join("custom_prices.json");
+    std::fs::write(
+        &prices_path,
+        r#"{"my-custom-model": {"input": 1.5, "cache_write": 1.875, "cache_read": 0.15}}"#,
+    )
+    .expect("write prices");
+
+    let overrides = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args([
+            "prices",
+            "--prices",
+            prices_path.to_str().expect("utf8 path"),
+            "--overrides-only",
+            "--json",
+        ])
+        .output()
+        .expect("prices --overrides-only");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(overrides.status.code(), Some(0));
+    let ov_doc: Value = serde_json::from_slice(&overrides.stdout).expect("valid overrides json");
+    let ov_models = ov_doc["models"].as_array().expect("models array");
+    assert_eq!(ov_models.len(), 1);
+    assert_eq!(ov_models[0]["pattern"], "my-custom-model");
+    assert_eq!(ov_models[0]["override"], true);
+
+    for (model_id, expected_pattern, expected_input) in [
+        ("glm-4.5-air-2504", "glm-4.5-air", 0.2),
+        ("minimax-m1-80k", "minimax-m1", 0.4),
+        ("pixtral-large-latest", "pixtral-large", 2.0),
+    ] {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+            .args(["prices", "--filter", expected_pattern, "--json"])
+            .output()
+            .expect("prices model filter");
+        assert_eq!(out.status.code(), Some(0));
+        let doc: Value = serde_json::from_slice(&out.stdout).expect("valid model json");
+        let rows = doc["models"].as_array().expect("models array");
+        assert!(
+            rows.iter()
+                .any(|r| r["pattern"] == expected_pattern && r["input"] == expected_input),
+            "missing expected pricing for {model_id}: {doc}"
+        );
+    }
+}

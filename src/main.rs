@@ -213,12 +213,14 @@ fn print_prices(args: PricesArgs) -> Result<()> {
             }
         }
     }
-    for (pattern, price) in builtin_table() {
-        if filter
-            .as_deref()
-            .is_none_or(|f| pattern.to_ascii_lowercase().contains(f))
-        {
-            entries.push((pattern, *price, false));
+    if !args.overrides_only {
+        for (pattern, price) in builtin_table() {
+            if filter
+                .as_deref()
+                .is_none_or(|f| pattern.to_ascii_lowercase().contains(f))
+            {
+                entries.push((pattern, *price, false));
+            }
         }
     }
 

@@ -136,6 +136,10 @@ const PRICE_TABLE: &[(&str, Price)] = &[
     ("qwen3-coder-plus", openai(1.00, 0.20)),
     ("sonar-reasoning-pro", openai(2.00, 0.50)),
     ("sonar-pro", openai(3.00, 0.75)),
+    ("glm-4.5-air", openai(0.20, 0.04)),
+    ("glm-4.5", openai(0.60, 0.11)),
+    ("minimax-m1", openai(0.40, 0.04)),
+    ("pixtral-large", openai(2.00, 0.20)),
 ];
 
 /// Look up a price by model id (case-insensitive substring match).

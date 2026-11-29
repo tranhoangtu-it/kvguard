@@ -201,6 +201,9 @@ pub struct PricesArgs {
     /// Show at most N models after filtering and sorting.
     #[arg(long, value_name = "N")]
     pub limit: Option<usize>,
+    /// Show only entries loaded from `--prices` overrides (skip built-in table rows).
+    #[arg(long)]
+    pub overrides_only: bool,
     /// Output machine-readable JSON.
     #[arg(long)]
     pub json: bool,
