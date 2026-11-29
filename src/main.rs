@@ -259,9 +259,21 @@ fn print_prices(args: PricesArgs) -> Result<()> {
         entries.retain(|(_, price, _)| (price.input - price.cache_read) >= min_sav);
     }
 
+    if let Some(min_in) = args.min_input {
+        if !min_in.is_finite() || min_in < 0.0 {
+            anyhow::bail!("--min-input must be a finite non-negative USD amount, got {min_in}");
+        }
+        entries.retain(|(_, price, _)| price.input >= min_in);
+    }
+
     if let Some(max_in) = args.max_input {
         if !max_in.is_finite() || max_in < 0.0 {
             anyhow::bail!("--max-input must be a finite non-negative USD amount, got {max_in}");
+        }
+        if let Some(min_in) = args.min_input
+            && min_in > max_in
+        {
+            anyhow::bail!("--min-input ({min_in}) cannot exceed --max-input ({max_in})");
         }
         entries.retain(|(_, price, _)| price.input <= max_in);
     }

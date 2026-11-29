@@ -1324,3 +1324,52 @@ fn test_diff_junit_format_and_granite_solar_reka_pricing() {
     assert!(xml.contains("<failure "), "{xml}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn test_prices_min_input_and_hermes_phi4_olmo_aya_pricing() {
+    for (pattern, expected_input) in [
+        ("hermes-3-70b", 0.40),
+        ("phi-4", 0.07),
+        ("olmo-2-32b", 0.20),
+        ("aya-expanse-32b", 0.50),
+    ] {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+            .args(["prices", "--filter", pattern, "--json"])
+            .output()
+            .expect("prices new model filter");
+        assert_eq!(out.status.code(), Some(0));
+        let doc: Value = serde_json::from_slice(&out.stdout).expect("valid model json");
+        let rows = doc["models"].as_array().expect("models array");
+        assert!(
+            rows.iter()
+                .any(|r| r["pattern"] == pattern && r["input"] == expected_input),
+            "missing expected pricing for {pattern}: {doc}"
+        );
+    }
+
+    let range_out = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args([
+            "prices",
+            "--min-input",
+            "2.50",
+            "--max-input",
+            "3.00",
+            "--json",
+        ])
+        .output()
+        .expect("prices --min-input --max-input");
+    assert_eq!(range_out.status.code(), Some(0));
+    let doc: Value = serde_json::from_slice(&range_out.stdout).expect("valid range json");
+    let rows = doc["models"].as_array().expect("models array");
+    assert!(!rows.is_empty());
+    assert!(rows.iter().all(|r| {
+        let inp = r["input"].as_f64().unwrap();
+        (2.50..=3.00).contains(&inp)
+    }));
+
+    let bad_bounds = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args(["prices", "--min-input", "5", "--max-input", "1"])
+        .output()
+        .expect("prices invalid bounds");
+    assert_ne!(bad_bounds.status.code(), Some(0));
+}

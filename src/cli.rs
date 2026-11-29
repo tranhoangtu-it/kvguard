@@ -211,6 +211,9 @@ pub struct PricesArgs {
     /// Keep only models saving at least this many USD/1M tokens (`input - cache_read`).
     #[arg(long, value_name = "USD")]
     pub min_savings: Option<f64>,
+    /// Keep only models whose input price is at least USD/1M tokens.
+    #[arg(long, value_name = "USD")]
+    pub min_input: Option<f64>,
     /// Keep only models whose input price is at most USD/1M tokens.
     #[arg(long, value_name = "USD")]
     pub max_input: Option<f64>,
@@ -750,5 +753,20 @@ mod tests {
             panic!("expected diff");
         };
         assert_eq!(dj_args.effective_format(), DiffFormat::Junit);
+
+        let min_in_cli = Cli::try_parse_from([
+            "kvguard",
+            "prices",
+            "--min-input",
+            "0.25",
+            "--max-input",
+            "1.0",
+        ])
+        .expect("prices --min-input --max-input");
+        let Some(Command::Prices(mi_range)) = min_in_cli.command else {
+            panic!("expected prices");
+        };
+        assert_eq!(mi_range.min_input, Some(0.25));
+        assert_eq!(mi_range.max_input, Some(1.0));
     }
 }
