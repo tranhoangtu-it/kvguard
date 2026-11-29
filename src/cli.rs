@@ -70,6 +70,9 @@ pub struct HealCmdArgs {
     /// Exit 1 if any safe heal rule would rewrite the input payload.
     #[arg(long)]
     pub check: bool,
+    /// Rewrite INPUT in place when any heal rule changes the payload.
+    #[arg(long, short = 'i', conflicts_with_all = ["output", "json", "check"])]
+    pub in_place: bool,
     #[command(flatten)]
     pub heal_rules: HealArgs,
 }
@@ -312,6 +315,9 @@ pub struct CheckArgs {
     /// Apply heal rules before analysis.
     #[arg(long)]
     pub heal: bool,
+    /// Fail when any analyzed request required healing (`--heal`).
+    #[arg(long)]
+    pub fail_on_heal: bool,
     /// Force the API format instead of inferring it from each request.
     #[arg(long, value_enum)]
     pub api: Option<ApiKind>,
@@ -343,6 +349,7 @@ impl CheckArgs {
             only_busts: self.only_busts,
             summary_only: self.summary_only,
             heal: self.heal,
+            fail_on_heal: self.fail_on_heal,
             heal_options: self.heal_rules.options(),
             api: self.api,
             chat_template: self.chat_template.clone(),

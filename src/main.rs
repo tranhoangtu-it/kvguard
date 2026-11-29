@@ -87,6 +87,15 @@ async fn dispatch(cli: Cli) -> Result<ExitCode> {
             }
         }
         Some(Command::Heal(args)) => {
+            if args.in_place {
+                let target = ci::validate_in_place_target(&args.input)?.to_path_buf();
+                let outcome = ci::run_heal(&args.to_options())?;
+                if outcome.changed {
+                    let rendered = ci::render_heal_output(&outcome, false);
+                    write_or_print(Some(&target), &rendered)?;
+                }
+                return Ok(ExitCode::SUCCESS);
+            }
             let outcome = ci::run_heal(&args.to_options())?;
             let rendered = ci::render_heal_output(&outcome, args.json);
             write_or_print(args.output.as_deref(), &rendered)?;

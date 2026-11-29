@@ -42,6 +42,8 @@ pub struct CheckOptions {
     pub summary_only: bool,
     /// Apply heal rules before analysis (simulates `kvguard --heal` against a local backend).
     pub heal: bool,
+    /// Fail when any analyzed request required healing (`--heal`).
+    pub fail_on_heal: bool,
     pub heal_options: HealOptions,
     pub api: Option<ApiKind>,
     pub chat_template: Option<PathBuf>,
@@ -91,6 +93,14 @@ impl CheckReport {
         self.rows.iter().filter(|r| r.is_bust()).count()
     }
 
+    /// Number of requests rewritten by heal rules during `--heal`.
+    pub fn healed_requests(&self) -> usize {
+        self.rows
+            .iter()
+            .filter(|r| !r.heal_actions.is_empty())
+            .count()
+    }
+
     /// Share of parent-prefix tokens that stayed reusable (1.0 when nothing had a parent).
     pub fn reuse_rate(&self) -> f64 {
         let (reused, total) = self.rows.iter().fold((0u64, 0u64), |(r, t), row| {
@@ -114,12 +124,13 @@ impl CheckReport {
     /// Process exit code for CI.
     pub fn exit_code(&self, opts: &CheckOptions) -> u8 {
         let busted = opts.fail_on_bust && self.busts() > 0;
+        let healed = opts.fail_on_heal && self.healed_requests() > 0;
         let over_busts = opts.max_busts.is_some_and(|max| self.busts() > max);
         let below = opts.min_hit_rate.is_some_and(|min| self.reuse_rate() < min);
         let over_budget = opts
             .max_waste_usd
             .is_some_and(|max| self.total_waste_usd() > max);
-        u8::from(busted || over_busts || below || over_budget)
+        u8::from(busted || healed || over_busts || below || over_budget)
     }
 }
 
@@ -249,6 +260,20 @@ pub struct HealOutcome {
     pub changed: bool,
     pub heal_actions: Vec<String>,
     pub request: Value,
+}
+
+/// Validate that `kvguard heal --in-place` targets a standalone `.json` file (no `:LINE` selector or `.jsonl`).
+pub fn validate_in_place_target(spec: &str) -> Result<&Path> {
+    let (file_str, line_opt) = split_source_location(spec);
+    let path = Path::new(file_str);
+    if line_opt.is_some()
+        || path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("jsonl"))
+    {
+        bail!("--in-place only supports standalone .json files, got {spec}");
+    }
+    Ok(path)
 }
 
 /// Apply kvguard's prefix healer offline to one `.json` file or `.jsonl:LINE` entry.
@@ -611,6 +636,7 @@ pub fn render_markdown(report: &CheckReport, opts: &CheckOptions) -> String {
     if opts.summary_only {
         let _ = writeln!(out, "- Requests: {}", report.rows.len());
         let _ = writeln!(out, "- Busts: {}", report.busts());
+        let _ = writeln!(out, "- Healed: {}", report.healed_requests());
         let _ = writeln!(out, "- Prefix reuse: {:.1}%", report.reuse_rate() * 100.0);
         let _ = writeln!(
             out,
@@ -714,6 +740,7 @@ pub fn render_json(report: &CheckReport, opts: &CheckOptions) -> String {
     let doc = json!({
         "requests": report.rows.len(),
         "busts": report.busts(),
+        "healed": report.healed_requests(),
         "max_busts": opts.max_busts,
         "reuse_rate": report.reuse_rate(),
         "est_waste_usd": report.total_waste_usd(),
@@ -972,6 +999,12 @@ fn result_line(report: &CheckReport, opts: &CheckOptions) -> String {
     let mut reasons = Vec::new();
     if opts.fail_on_bust && report.busts() > 0 {
         reasons.push(format!("{} bust(s) with --fail-on-bust", report.busts()));
+    }
+    if opts.fail_on_heal && report.healed_requests() > 0 {
+        reasons.push(format!(
+            "{} healed request(s) with --fail-on-heal",
+            report.healed_requests()
+        ));
     }
     if let Some(max) = opts.max_busts.filter(|max| report.busts() > *max) {
         reasons.push(format!(
@@ -1399,5 +1432,55 @@ mod tests {
         assert!(run_check(&missing_model).is_err());
 
         let _ = std::fs::remove_file(&trace);
+    }
+
+    #[test]
+    fn fail_on_heal_and_validate_in_place_target_enforce_clean_requests() {
+        assert!(validate_in_place_target("req.json").is_ok());
+        assert!(validate_in_place_target(r"C:\tmp\req.json").is_ok());
+        assert!(validate_in_place_target("trace.jsonl").is_err());
+        assert!(validate_in_place_target("trace.jsonl:2").is_err());
+
+        let report = CheckReport {
+            rows: vec![
+                CheckRow {
+                    index: 1,
+                    source: "turn1.json".into(),
+                    branch: "main".into(),
+                    model: "gpt-4o".into(),
+                    kind: MatchKind::NewBranch,
+                    heal_actions: vec!["sort tools".into()],
+                    est_prompt_tokens: 500,
+                    est_reused_tokens: 0,
+                    parent_prefix_tokens: 0,
+                    diagnosis: None,
+                },
+                CheckRow {
+                    index: 2,
+                    source: "turn2.json".into(),
+                    branch: "main".into(),
+                    model: "gpt-4o".into(),
+                    kind: MatchKind::Continuation,
+                    heal_actions: vec![],
+                    est_prompt_tokens: 700,
+                    est_reused_tokens: 500,
+                    parent_prefix_tokens: 500,
+                    diagnosis: None,
+                },
+            ],
+        };
+        assert_eq!(report.healed_requests(), 1);
+        let opts = CheckOptions {
+            fail_on_heal: true,
+            summary_only: true,
+            ..CheckOptions::default()
+        };
+        assert_eq!(report.exit_code(&opts), 1);
+        let md = render_markdown(&report, &opts);
+        assert!(md.contains("- Healed: 1"), "{md}");
+        assert!(md.contains("--fail-on-heal"), "{md}");
+        let doc: Value = serde_json::from_str(&render_json(&report, &opts)).unwrap();
+        assert_eq!(doc["healed"], 1);
+        assert_eq!(doc["passed"], false);
     }
 }

@@ -776,3 +776,81 @@ fn test_heal_check_and_prices_filter_output() {
 
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn test_heal_in_place_and_check_fail_on_heal() {
+    let tmp = std::env::temp_dir().join(format!("kvguard-w13-{}", std::process::id()));
+    std::fs::create_dir_all(&tmp).expect("create temp dir");
+
+    let req_path = tmp.join("unsorted.json");
+    let jsonl_path = tmp.join("trace.jsonl");
+    let turn1 = json!({
+        "model": "gpt-4o",
+        "tools": [
+            {"type": "function", "function": {"name": "zebra", "parameters": {"b": 1, "a": 2}}},
+            {"type": "function", "function": {"name": "alpha", "parameters": {"z": 1, "y": 2}}}
+        ],
+        "messages": [{"role": "user", "content": "hi"}]
+    });
+    let turn2 = json!({
+        "model": "gpt-4o",
+        "tools": [
+            {"type": "function", "function": {"name": "alpha", "parameters": {"y": 2, "z": 1}}},
+            {"type": "function", "function": {"name": "zebra", "parameters": {"a": 2, "b": 1}}}
+        ],
+        "messages": [
+            {"role": "user", "content": "hi"},
+            {"role": "assistant", "content": "hello"},
+            {"role": "user", "content": "next"}
+        ]
+    });
+    std::fs::write(&req_path, serde_json::to_vec_pretty(&turn1).unwrap()).unwrap();
+    std::fs::write(&jsonl_path, format!("{turn1}\n{turn2}\n")).unwrap();
+
+    let reject_jsonl = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args(["heal", jsonl_path.to_str().unwrap(), "-i"])
+        .output()
+        .expect("reject jsonl -i");
+    assert_eq!(reject_jsonl.status.code(), Some(2));
+
+    let check_healed = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args([
+            "check",
+            jsonl_path.to_str().unwrap(),
+            "--heal",
+            "--fail-on-heal",
+            "--format",
+            "json",
+        ])
+        .output()
+        .expect("run kvguard check --heal --fail-on-heal");
+    assert_eq!(check_healed.status.code(), Some(1));
+    let check_doc: Value = serde_json::from_slice(&check_healed.stdout).expect("valid check json");
+    assert_eq!(check_doc["healed"], 1);
+    assert_eq!(check_doc["busts"], 0);
+    assert_eq!(check_doc["passed"], false);
+
+    let heal_in_place = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args(["heal", req_path.to_str().unwrap(), "--in-place"])
+        .output()
+        .expect("run kvguard heal --in-place");
+    assert_eq!(heal_in_place.status.code(), Some(0));
+    assert!(heal_in_place.stdout.is_empty());
+
+    let rewritten: Value =
+        serde_json::from_slice(&std::fs::read(&req_path).unwrap()).expect("rewritten json");
+    assert_eq!(rewritten["tools"][0]["function"]["name"], "alpha");
+
+    let check_after = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args([
+            "check",
+            req_path.to_str().unwrap(),
+            "--heal",
+            "--fail-on-heal",
+        ])
+        .output()
+        .expect("check clean request after --in-place");
+    assert_eq!(check_after.status.code(), Some(0));
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}
