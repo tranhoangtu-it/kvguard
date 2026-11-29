@@ -258,6 +258,13 @@ fn print_prices(args: PricesArgs) -> Result<()> {
         }),
     }
 
+    if let Some(limit) = args.limit {
+        if limit == 0 {
+            anyhow::bail!("--limit must be at least 1, got 0");
+        }
+        entries.truncate(limit);
+    }
+
     let rendered = if args.json {
         let rows: Vec<serde_json::Value> = entries
             .iter()

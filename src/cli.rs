@@ -198,6 +198,9 @@ pub struct PricesArgs {
     /// Keep only models saving at least this many USD/1M tokens (`input - cache_read`).
     #[arg(long, value_name = "USD")]
     pub min_savings: Option<f64>,
+    /// Show at most N models after filtering and sorting.
+    #[arg(long, value_name = "N")]
+    pub limit: Option<usize>,
     /// Output machine-readable JSON.
     #[arg(long)]
     pub json: bool,

@@ -1030,3 +1030,41 @@ fn test_check_sort_waste_and_nova_pricing() {
     assert_eq!(models.len(), 4);
     assert_eq!(models[0]["pattern"], "nova-micro");
 }
+
+#[test]
+fn test_prices_limit_and_kimi_sonar_pricing() {
+    let sonar = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args([
+            "prices", "--filter", "sonar", "--sort", "input", "--limit", "1", "--json",
+        ])
+        .output()
+        .expect("prices sonar limit 1");
+    assert_eq!(sonar.status.code(), Some(0));
+    let sonar_doc: Value = serde_json::from_slice(&sonar.stdout).expect("valid sonar json");
+    let sonar_models = sonar_doc["models"].as_array().expect("models array");
+    assert_eq!(sonar_models.len(), 1);
+    assert_eq!(sonar_models[0]["pattern"], "sonar-reasoning-pro");
+    assert_eq!(sonar_models[0]["input"], 2.0);
+
+    let kimi_qwen = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args(["prices", "--filter", "kimi", "--json"])
+        .output()
+        .expect("prices kimi");
+    assert_eq!(kimi_qwen.status.code(), Some(0));
+    let kimi_doc: Value = serde_json::from_slice(&kimi_qwen.stdout).expect("valid kimi json");
+    assert_eq!(kimi_doc["models"][0]["pattern"], "kimi-k2");
+
+    let qwen_coder = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args(["prices", "--filter", "qwen3-coder-plus", "--json"])
+        .output()
+        .expect("prices qwen3-coder-plus");
+    assert_eq!(qwen_coder.status.code(), Some(0));
+    let qwen_doc: Value = serde_json::from_slice(&qwen_coder.stdout).expect("valid qwen3 json");
+    assert_eq!(qwen_doc["models"][0]["pattern"], "qwen3-coder-plus");
+
+    let zero_limit = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args(["prices", "--limit", "0"])
+        .output()
+        .expect("prices limit 0");
+    assert_eq!(zero_limit.status.code(), Some(2));
+}
