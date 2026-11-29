@@ -72,7 +72,9 @@ async fn dispatch(cli: Cli) -> Result<ExitCode> {
             } else {
                 print!("{}", ci::render_diff_human(&outcome));
             }
-            if args.fail_on_bust && outcome.busted {
+            if (args.fail_on_bust && outcome.busted)
+                || outcome.exceeds_waste_budget(args.max_waste_usd)
+            {
                 Ok(ExitCode::from(1))
             } else {
                 Ok(ExitCode::SUCCESS)

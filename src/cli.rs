@@ -104,6 +104,9 @@ pub struct DiffArgs {
     /// Exit 1 when the prefix breaks between BEFORE and AFTER.
     #[arg(long)]
     pub fail_on_bust: bool,
+    /// Exit 1 when estimated 5m bust waste exceeds this USD threshold.
+    #[arg(long)]
+    pub max_waste_usd: Option<f64>,
     /// Output machine-readable JSON.
     #[arg(long)]
     pub json: bool,
@@ -258,6 +261,9 @@ pub struct CheckArgs {
     /// Fail when total estimated bust waste exceeds this USD threshold.
     #[arg(long)]
     pub max_waste_usd: Option<f64>,
+    /// Only list busted turns in Markdown/JSON rows while preserving overall summary totals.
+    #[arg(long)]
+    pub only_busts: bool,
     /// Apply heal rules before analysis.
     #[arg(long)]
     pub heal: bool,
@@ -287,6 +293,7 @@ impl CheckArgs {
             min_hit_rate: self.min_hit_rate,
             fail_on_bust: self.fail_on_bust,
             max_waste_usd: self.max_waste_usd,
+            only_busts: self.only_busts,
             heal: self.heal,
             heal_options: self.heal_rules.options(),
             api: self.api,
@@ -411,5 +418,27 @@ mod tests {
         };
         assert_eq!(check_args.max_waste_usd, Some(0.25));
         assert_eq!(check_args.to_options().max_waste_usd, Some(0.25));
+
+        let filtered_cli = Cli::try_parse_from(["kvguard", "check", "trace.jsonl", "--only-busts"])
+            .expect("check only busts");
+        let Some(Command::Check(filtered_args)) = filtered_cli.command else {
+            panic!("expected check");
+        };
+        assert!(filtered_args.only_busts);
+        assert!(filtered_args.to_options().only_busts);
+
+        let diff_cli = Cli::try_parse_from([
+            "kvguard",
+            "diff",
+            "a.json",
+            "b.json",
+            "--max-waste-usd",
+            "0.05",
+        ])
+        .expect("diff max waste");
+        let Some(Command::Diff(diff_args)) = diff_cli.command else {
+            panic!("expected diff");
+        };
+        assert_eq!(diff_args.max_waste_usd, Some(0.05));
     }
 }

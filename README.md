@@ -141,12 +141,13 @@ The defensible use of kvguard: catch cache regressions in code review, before th
 ```bash
 kvguard --record trace.jsonl -- my-agent run-scenario   # record once, commit the trace
 kvguard check trace.jsonl --fail-on-bust --min-hit-rate 0.95 --max-waste-usd 0.50
+kvguard check trace.jsonl --only-busts                  # show only busted turns in large trace reports
 kvguard check trace.jsonl --format json                 # machine-readable CI summary
 kvguard check trace.jsonl --format sarif -o kvguard.sarif
 kvguard check trace.jsonl --format junit -o kvguard.xml
-kvguard diff turn1.json turn2.json --fail-on-bust      # pinpoint prefix diff between two payloads (supports trace.jsonl:1 trace.jsonl:2)
+kvguard diff turn1.json turn2.json --fail-on-bust --max-waste-usd 0.05   # pinpoint prefix diff between two payloads
 kvguard heal turn2.json -o turn2.healed.json            # canonicalize tools, schemas, and headers offline (--json for full report)
-kvguard prices --model claude-sonnet-4-5 --json         # inspect cache pricing & bust costs
+kvguard prices --model claude-sonnet-4-5 --json         # inspect cache pricing (Claude, GPT, Gemini, DeepSeek) & bust costs
 ```
 
 Or with the GitHub Action:

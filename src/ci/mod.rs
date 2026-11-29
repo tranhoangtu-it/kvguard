@@ -32,6 +32,8 @@ pub struct CheckOptions {
     pub fail_on_bust: bool,
     /// Fail when total estimated bust waste across the check exceeds this USD threshold.
     pub max_waste_usd: Option<f64>,
+    /// Only include busted turns in per-row Markdown/JSON tables while preserving totals.
+    pub only_busts: bool,
     /// Apply heal rules before analysis (simulates `kvguard --heal` against a local backend).
     pub heal: bool,
     pub heal_options: HealOptions,
@@ -285,6 +287,13 @@ pub struct DiffOutcome {
     pub diagnosis: Option<Diagnosis>,
 }
 
+impl DiffOutcome {
+    /// Returns true when a bust occurred and estimated 5-minute waste exceeds `max_waste_usd`.
+    pub fn exceeds_waste_budget(&self, max_waste_usd: Option<f64>) -> bool {
+        self.busted && max_waste_usd.is_some_and(|max| self.est_waste_5m_usd.unwrap_or(0.0) > max)
+    }
+}
+
 /// Compare two request payloads offline and diagnose any cache-prefix divergence.
 pub fn run_diff(opts: &DiffOptions) -> Result<DiffOutcome> {
     let parent_in = load_single_input(&opts.parent, opts.api)?;
@@ -530,7 +539,11 @@ pub fn render_markdown(report: &CheckReport, opts: &CheckOptions) -> String {
         "| # | source | branch | verdict | reused / parent prefix (est. tokens) | root cause |\n",
     );
     out.push_str("|---|---|---|---|---|---|\n");
-    for row in &report.rows {
+    for row in report
+        .rows
+        .iter()
+        .filter(|r| !opts.only_busts || r.is_bust())
+    {
         let _ = writeln!(
             out,
             "| {} | `{}` | {} | {} | {} | {} |",
@@ -575,6 +588,7 @@ pub fn render_json(report: &CheckReport, opts: &CheckOptions) -> String {
     let rows: Vec<Value> = report
         .rows
         .iter()
+        .filter(|row| !opts.only_busts || row.is_bust())
         .map(|row| {
             let kind = match row.kind {
                 MatchKind::NewBranch => "new_branch",
@@ -1071,6 +1085,30 @@ mod tests {
         assert_eq!(parsed["passed"], false);
         assert!(parsed["est_waste_usd"].as_f64().unwrap() > 0.0001);
         assert_eq!(parsed["max_waste_usd"], 0.0001);
+
+        let filtered_opts = CheckOptions {
+            inputs: vec![trace.display().to_string()],
+            only_busts: true,
+            ..CheckOptions::default()
+        };
+        let filtered_json: Value =
+            serde_json::from_str(&render_json(&report, &filtered_opts)).unwrap();
+        assert_eq!(filtered_json["requests"], 2);
+        assert_eq!(filtered_json["busts"], 1);
+        assert_eq!(filtered_json["rows"].as_array().unwrap().len(), 1);
+        assert_eq!(filtered_json["rows"][0]["busted"], true);
+
+        let md_filtered = render_markdown(&report, &filtered_opts);
+        assert!(!md_filtered.contains("🆕 new branch"));
+
+        let diff = run_diff(&DiffOptions {
+            parent: format!("{}:1", trace.display()),
+            current: format!("{}:2", trace.display()),
+            ..DiffOptions::default()
+        })
+        .expect("diff");
+        assert!(diff.exceeds_waste_budget(Some(0.0001)));
+        assert!(!diff.exceeds_waste_budget(Some(5.0)));
 
         let _ = std::fs::remove_file(&trace);
     }
