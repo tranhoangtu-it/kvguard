@@ -164,6 +164,17 @@ impl DiffArgs {
     }
 }
 
+/// Sort order for `kvguard prices` table / JSON rows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, clap::ValueEnum)]
+pub enum PricesSort {
+    #[default]
+    Table,
+    Pattern,
+    Input,
+    Read,
+    Savings,
+}
+
 #[derive(Debug, Clone, Args)]
 pub struct PricesArgs {
     /// Inspect pricing and cache waste estimates for a single model ID.
@@ -181,6 +192,9 @@ pub struct PricesArgs {
     /// Filter price table rows by case-insensitive pattern substring.
     #[arg(long, value_name = "PATTERN")]
     pub filter: Option<String>,
+    /// Sort price table rows (`table`, `pattern`, `input`, `read`, or `savings`).
+    #[arg(long, value_enum, default_value_t = PricesSort::Table)]
+    pub sort: PricesSort,
     /// Output machine-readable JSON.
     #[arg(long)]
     pub json: bool,
@@ -316,6 +330,9 @@ pub struct CheckArgs {
     /// Only analyze requests whose model ID matches this case-insensitive substring.
     #[arg(long, value_name = "PATTERN")]
     pub model: Option<String>,
+    /// Exclude requests whose model ID matches this case-insensitive substring.
+    #[arg(long, value_name = "PATTERN")]
+    pub exclude_model: Option<String>,
     /// Only list busted turns in Markdown/JSON rows while preserving overall summary totals.
     #[arg(long)]
     pub only_busts: bool,
@@ -368,6 +385,7 @@ impl CheckArgs {
             max_busts: self.max_busts,
             max_waste_usd: self.max_waste_usd,
             model: self.model.clone(),
+            exclude_model: self.exclude_model.clone(),
             only_busts: self.only_busts,
             summary_only: self.summary_only,
             heal: self.heal,
@@ -599,5 +617,26 @@ mod tests {
         };
         assert_eq!(dmh_args.min_hit_rate, Some(0.9));
         assert_eq!(dmh_args.to_options().min_hit_rate, Some(0.9));
+
+        let ex_cli = Cli::try_parse_from([
+            "kvguard",
+            "check",
+            "trace.jsonl",
+            "--exclude-model",
+            "haiku",
+        ])
+        .expect("check exclude model");
+        let Some(Command::Check(ex_args)) = ex_cli.command else {
+            panic!("expected check");
+        };
+        assert_eq!(ex_args.exclude_model.as_deref(), Some("haiku"));
+        assert_eq!(ex_args.to_options().exclude_model.as_deref(), Some("haiku"));
+
+        let sort_cli = Cli::try_parse_from(["kvguard", "prices", "--sort", "savings", "--json"])
+            .expect("prices sort savings");
+        let Some(Command::Prices(s_args)) = sort_cli.command else {
+            panic!("expected prices");
+        };
+        assert_eq!(s_args.sort, PricesSort::Savings);
     }
 }

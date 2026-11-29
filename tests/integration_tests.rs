@@ -910,3 +910,44 @@ fn test_check_json_and_diff_min_hit_rate() {
     assert_eq!(qwen_doc["price"]["input"], 1.60);
     assert_eq!(qwen_doc["price"]["cache_read"], 0.32);
 }
+
+#[test]
+fn test_exclude_model_and_prices_sort_cohere() {
+    let dir = fixture("history-mutation");
+    let excluded_err = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args([
+            "check",
+            &dir.join("turn-*.json").display().to_string(),
+            "--exclude-model",
+            "claude",
+        ])
+        .output()
+        .expect("check exclude claude");
+    assert_eq!(excluded_err.status.code(), Some(2));
+
+    let keep_all = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args([
+            "check",
+            &dir.join("turn-*.json").display().to_string(),
+            "--exclude-model",
+            "nonexistent-model-xyz",
+            "--json",
+        ])
+        .output()
+        .expect("check exclude non-matching model");
+    assert_eq!(keep_all.status.code(), Some(0));
+    let doc: Value = serde_json::from_slice(&keep_all.stdout).expect("valid json");
+    assert_eq!(doc["requests"], 4);
+
+    let sorted_prices = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args(["prices", "--filter", "command", "--sort", "input", "--json"])
+        .output()
+        .expect("run kvguard prices cohere sorted");
+    assert_eq!(sorted_prices.status.code(), Some(0));
+    let prices_doc: Value =
+        serde_json::from_slice(&sorted_prices.stdout).expect("valid sorted cohere json");
+    let models = prices_doc["models"].as_array().expect("models array");
+    assert_eq!(models.len(), 3);
+    assert_eq!(models[0]["pattern"], "command-r");
+    assert_eq!(models[0]["input"], 0.15);
+}

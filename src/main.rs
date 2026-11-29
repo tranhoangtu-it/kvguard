@@ -8,7 +8,7 @@ use std::time::Duration;
 use anyhow::Result;
 use clap::Parser;
 
-use kvguard::cli::{Cli, Command, DiffFormat, PricesArgs, ProxyArgs, StatusArgs};
+use kvguard::cli::{Cli, Command, DiffFormat, PricesArgs, PricesSort, ProxyArgs, StatusArgs};
 use kvguard::monitor::{Monitor, TurnStatus, render_status_line};
 use kvguard::pricing::{
     active_overrides, builtin_table, min_cacheable_tokens, price_for, saved_usd, wasted_usd,
@@ -220,6 +220,35 @@ fn print_prices(args: PricesArgs) -> Result<()> {
         {
             entries.push((pattern, *price, false));
         }
+    }
+
+    match args.sort {
+        PricesSort::Table => {}
+        PricesSort::Pattern => entries.sort_by(|a, b| {
+            a.0.to_ascii_lowercase()
+                .cmp(&b.0.to_ascii_lowercase())
+                .then_with(|| a.0.cmp(b.0))
+        }),
+        PricesSort::Input => entries.sort_by(|a, b| {
+            a.1.input
+                .partial_cmp(&b.1.input)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.0.cmp(b.0))
+        }),
+        PricesSort::Read => entries.sort_by(|a, b| {
+            a.1.cache_read
+                .partial_cmp(&b.1.cache_read)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.0.cmp(b.0))
+        }),
+        PricesSort::Savings => entries.sort_by(|a, b| {
+            let sav_a = a.1.input - a.1.cache_read;
+            let sav_b = b.1.input - b.1.cache_read;
+            sav_b
+                .partial_cmp(&sav_a)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.0.cmp(b.0))
+        }),
     }
 
     let rendered = if args.json {

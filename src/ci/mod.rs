@@ -38,6 +38,8 @@ pub struct CheckOptions {
     pub max_waste_usd: Option<f64>,
     /// Only analyze requests whose model ID matches this case-insensitive substring.
     pub model: Option<String>,
+    /// Exclude requests whose model ID matches this case-insensitive substring.
+    pub exclude_model: Option<String>,
     /// Only include busted turns in per-row Markdown/JSON tables while preserving totals.
     pub only_busts: bool,
     /// Omit per-row tables/diffs in Markdown and JSON output, keeping overall KPIs and verdict.
@@ -163,6 +165,23 @@ pub fn run_check(opts: &CheckOptions) -> Result<CheckReport> {
         });
         if inputs.is_empty() {
             bail!("no requests matched --model {pattern:?}");
+        }
+    }
+    if let Some(excluded) = opts
+        .exclude_model
+        .as_deref()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+    {
+        inputs.retain(|input| {
+            !input
+                .body
+                .get("model")
+                .and_then(Value::as_str)
+                .is_some_and(|m| m.to_ascii_lowercase().contains(&excluded))
+        });
+        if inputs.is_empty() {
+            bail!("all requests excluded by --exclude-model {excluded:?}");
         }
     }
     if inputs.is_empty() {
