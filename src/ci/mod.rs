@@ -24,6 +24,15 @@ pub enum ReportFormat {
     Junit,
 }
 
+/// Row ordering for `kvguard check` Markdown and JSON reports.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, clap::ValueEnum)]
+pub enum CheckSort {
+    #[default]
+    Turn,
+    Waste,
+    Reuse,
+}
+
 /// Options of a check run.
 #[derive(Debug, Clone, Default)]
 pub struct CheckOptions {
@@ -42,6 +51,8 @@ pub struct CheckOptions {
     pub exclude_model: Option<String>,
     /// Keep only rows belonging to this session-tree branch label (case-insensitive).
     pub branch: Option<String>,
+    /// Sort per-row output (`turn`, `waste`, or `reuse`).
+    pub sort: CheckSort,
     /// Only include busted turns in per-row Markdown/JSON tables while preserving totals.
     pub only_busts: bool,
     /// Omit per-row tables/diffs in Markdown and JSON output, keeping overall KPIs and verdict.
@@ -685,6 +696,40 @@ fn expand_paths(patterns: &[String]) -> Result<Vec<PathBuf>> {
     Ok(paths)
 }
 
+fn row_reuse_ratio(row: &CheckRow) -> f64 {
+    if row.parent_prefix_tokens == 0 {
+        1.0
+    } else {
+        (row.est_reused_tokens.min(row.parent_prefix_tokens) as f64)
+            / (row.parent_prefix_tokens as f64)
+    }
+}
+
+fn ordered_rows<'a>(report: &'a CheckReport, opts: &CheckOptions) -> Vec<&'a CheckRow> {
+    let mut rows: Vec<&CheckRow> = report
+        .rows
+        .iter()
+        .filter(|r| !opts.only_busts || r.is_bust())
+        .collect();
+    match opts.sort {
+        CheckSort::Turn => rows.sort_by_key(|r| r.index),
+        CheckSort::Waste => rows.sort_by(|a, b| {
+            b.est_waste_usd()
+                .unwrap_or(0.0)
+                .partial_cmp(&a.est_waste_usd().unwrap_or(0.0))
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.index.cmp(&b.index))
+        }),
+        CheckSort::Reuse => rows.sort_by(|a, b| {
+            row_reuse_ratio(a)
+                .partial_cmp(&row_reuse_ratio(b))
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.index.cmp(&b.index))
+        }),
+    }
+    rows
+}
+
 /// Markdown report for stdout / GitHub job summaries.
 pub fn render_markdown(report: &CheckReport, opts: &CheckOptions) -> String {
     let mut out = String::new();
@@ -712,11 +757,7 @@ pub fn render_markdown(report: &CheckReport, opts: &CheckOptions) -> String {
         "| # | source | branch | verdict | reused / parent prefix (est. tokens) | root cause |\n",
     );
     out.push_str("|---|---|---|---|---|---|\n");
-    for row in report
-        .rows
-        .iter()
-        .filter(|r| !opts.only_busts || r.is_bust())
-    {
+    for row in ordered_rows(report, opts) {
         let _ = writeln!(
             out,
             "| {} | `{}` | {} | {} | {} | {} |",
@@ -761,10 +802,8 @@ pub fn render_json(report: &CheckReport, opts: &CheckOptions) -> String {
     let rows: Vec<Value> = if opts.summary_only {
         Vec::new()
     } else {
-        report
-            .rows
-            .iter()
-            .filter(|row| !opts.only_busts || row.is_bust())
+        ordered_rows(report, opts)
+            .into_iter()
             .map(|row| {
                 let kind = match row.kind {
                     MatchKind::NewBranch => "new_branch",

@@ -1000,3 +1000,33 @@ fn test_check_branch_filter_and_llama_min_savings_prices() {
     assert_eq!(models[0]["pattern"], "llama-4-maverick");
     assert_eq!(models[1]["pattern"], "llama-3.3-70b");
 }
+
+#[test]
+fn test_check_sort_waste_and_nova_pricing() {
+    let dir = fixture("history-mutation");
+    let sorted = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args([
+            "check",
+            &dir.join("turn-*.json").display().to_string(),
+            "--sort",
+            "waste",
+            "--json",
+        ])
+        .output()
+        .expect("check --sort waste");
+    assert_eq!(sorted.status.code(), Some(0));
+    let doc: Value = serde_json::from_slice(&sorted.stdout).expect("valid sorted check json");
+    let rows = doc["rows"].as_array().expect("rows array");
+    assert_eq!(rows.len(), 3);
+    assert!(rows[0]["busted"].as_bool().unwrap());
+
+    let nova_prices = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args(["prices", "--filter", "nova", "--sort", "input", "--json"])
+        .output()
+        .expect("prices nova");
+    assert_eq!(nova_prices.status.code(), Some(0));
+    let nova_doc: Value = serde_json::from_slice(&nova_prices.stdout).expect("valid nova json");
+    let models = nova_doc["models"].as_array().expect("models array");
+    assert_eq!(models.len(), 4);
+    assert_eq!(models[0]["pattern"], "nova-micro");
+}
