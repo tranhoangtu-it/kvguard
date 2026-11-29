@@ -5,6 +5,7 @@
 //! kvguard [OPTIONS]                          standalone proxy + live TUI
 //! kvguard check <FILES>...                   offline CI gate (alias: ci)
 //! kvguard diff <BEFORE> <AFTER>              offline two-request prefix diff
+//! kvguard heal <INPUT>                       apply safe heal rules to a request payload offline
 //! kvguard attach                             live TUI for a running wrapper
 //! ```
 
@@ -48,6 +49,36 @@ pub enum Command {
     Prices(PricesArgs),
     /// Compare two request payloads offline and pinpoint any KV cache prefix bust.
     Diff(DiffArgs),
+    /// Canonicalize and heal a request payload offline (`tools[]`, schema keys, headers).
+    Heal(HealCmdArgs),
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct HealCmdArgs {
+    /// Input request file: `.json` or `.jsonl` (supports `file.jsonl:LINE`).
+    #[arg(value_name = "INPUT")]
+    pub input: String,
+    /// Write output JSON to this file instead of stdout.
+    #[arg(long, short = 'o')]
+    pub output: Option<PathBuf>,
+    /// Force the API format instead of inferring it from the request.
+    #[arg(long, value_enum)]
+    pub api: Option<ApiKind>,
+    /// Emit a structured report (`source`, `api`, `changed`, `heal_actions`, `request`) instead of raw request JSON.
+    #[arg(long)]
+    pub json: bool,
+    #[command(flatten)]
+    pub heal_rules: HealArgs,
+}
+
+impl HealCmdArgs {
+    pub fn to_options(&self) -> crate::ci::HealCmdOptions {
+        crate::ci::HealCmdOptions {
+            input: self.input.clone(),
+            heal_options: self.heal_rules.options(),
+            api: self.api,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Args)]
@@ -333,5 +364,26 @@ mod tests {
         assert!(args.heal);
         assert!(args.fail_on_bust);
         assert!(args.json);
+    }
+
+    #[test]
+    fn parses_heal_subcommand() {
+        let cli = Cli::try_parse_from([
+            "kvguard",
+            "heal",
+            "trace.jsonl:2",
+            "--pin-timestamps",
+            "--json",
+            "-o",
+            "healed.json",
+        ])
+        .expect("parse");
+        let Some(Command::Heal(args)) = cli.command else {
+            panic!("expected heal");
+        };
+        assert_eq!(args.input, "trace.jsonl:2");
+        assert!(args.heal_rules.pin_timestamps);
+        assert!(args.json);
+        assert_eq!(args.output, Some(PathBuf::from("healed.json")));
     }
 }

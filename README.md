@@ -145,6 +145,7 @@ kvguard check trace.jsonl --format json                 # machine-readable CI su
 kvguard check trace.jsonl --format sarif -o kvguard.sarif
 kvguard check trace.jsonl --format junit -o kvguard.xml
 kvguard diff turn1.json turn2.json --fail-on-bust      # pinpoint prefix diff between two payloads (supports trace.jsonl:1 trace.jsonl:2)
+kvguard heal turn2.json -o turn2.healed.json            # canonicalize tools, schemas, and headers offline (--json for full report)
 kvguard prices --model claude-sonnet-4-5 --json         # inspect cache pricing & bust costs
 ```
 

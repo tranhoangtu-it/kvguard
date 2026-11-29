@@ -50,14 +50,7 @@ async fn dispatch(cli: Cli) -> Result<ExitCode> {
                 ci::ReportFormat::Sarif => ci::render_sarif(&report, &opts),
                 ci::ReportFormat::Junit => ci::render_junit(&report, &opts),
             };
-            if let Some(out_path) = &args.output {
-                if let Some(parent) = out_path.parent().filter(|p| !p.as_os_str().is_empty()) {
-                    std::fs::create_dir_all(parent)?;
-                }
-                std::fs::write(out_path, &rendered)?;
-            } else {
-                print!("{rendered}");
-            }
+            write_or_print(args.output.as_deref(), &rendered)?;
             Ok(ExitCode::from(report.exit_code(&opts)))
         }
         Some(Command::Attach(args)) => {
@@ -84,6 +77,12 @@ async fn dispatch(cli: Cli) -> Result<ExitCode> {
             } else {
                 Ok(ExitCode::SUCCESS)
             }
+        }
+        Some(Command::Heal(args)) => {
+            let outcome = ci::run_heal(&args.to_options())?;
+            let rendered = ci::render_heal_output(&outcome, args.json);
+            write_or_print(args.output.as_deref(), &rendered)?;
+            Ok(ExitCode::SUCCESS)
         }
         None if !cli.wrapped.is_empty() => wrapper::run(&cli.proxy, &cli.wrapped).await,
         None => standalone(&cli.proxy).await.map(|()| ExitCode::SUCCESS),
@@ -222,6 +221,18 @@ async fn standalone(args: &ProxyArgs) -> Result<()> {
     wrapper::remove_attach_file();
     eprint!("{}", wrapper::render_summary(&monitor.snapshot()));
     result
+}
+
+fn write_or_print(output: Option<&std::path::Path>, rendered: &str) -> Result<()> {
+    if let Some(out_path) = output {
+        if let Some(parent) = out_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(out_path, rendered)?;
+    } else {
+        print!("{rendered}");
+    }
+    Ok(())
 }
 
 /// Print a line per analyzed turn until Ctrl-C, and again whenever its status changes:

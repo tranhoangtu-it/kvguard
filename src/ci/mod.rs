@@ -197,6 +197,55 @@ fn load_inputs(patterns: &[String], api_override: Option<ApiKind>) -> Result<Vec
     Ok(inputs)
 }
 
+/// Options for `kvguard heal <INPUT>`.
+#[derive(Debug, Clone, Default)]
+pub struct HealCmdOptions {
+    pub input: String,
+    pub heal_options: HealOptions,
+    pub api: Option<ApiKind>,
+}
+
+/// Result of canonicalizing a single request offline via `kvguard heal`.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct HealOutcome {
+    pub source: String,
+    pub api: ApiKind,
+    pub changed: bool,
+    pub heal_actions: Vec<String>,
+    pub request: Value,
+}
+
+/// Apply kvguard's prefix healer offline to one `.json` file or `.jsonl:LINE` entry.
+pub fn run_heal(opts: &HealCmdOptions) -> Result<HealOutcome> {
+    let input = load_single_input(&opts.input, opts.api)?;
+    let healer = Healer::new();
+    let mut request = input.body;
+    let heal_actions = healer.apply_prefix_rules(
+        input.api,
+        Backend::LocalGeneric,
+        &mut request,
+        &opts.heal_options,
+    );
+    Ok(HealOutcome {
+        source: input.source,
+        api: input.api,
+        changed: !heal_actions.is_empty(),
+        heal_actions,
+        request,
+    })
+}
+
+/// Format either the healed request payload alone or the full structured report as pretty JSON.
+pub fn render_heal_output(outcome: &HealOutcome, report_json: bool) -> String {
+    let mut rendered = if report_json {
+        serde_json::to_string_pretty(outcome).expect("HealOutcome serializes")
+    } else {
+        serde_json::to_string_pretty(&outcome.request).expect("healed request serializes")
+    };
+    rendered.push('\n');
+    rendered
+}
+
 /// Options for `kvguard diff <BEFORE> <AFTER>`.
 #[derive(Debug, Clone, Default)]
 pub struct DiffOptions {
@@ -926,5 +975,40 @@ mod tests {
         assert_eq!(healed.verdict, "healed");
         assert!(!healed.heal_actions.is_empty());
         let _ = std::fs::remove_file(&trace);
+    }
+
+    #[test]
+    fn run_heal_canonicalizes_tools_and_renders_json() {
+        let req_path =
+            std::env::temp_dir().join(format!("kvguard-heal-{}.json", std::process::id()));
+        let raw_req = json!({
+            "model": "claude-sonnet-4-5",
+            "system": "You are helpful.",
+            "tools": [
+                {"name": "zeta", "description": "z", "input_schema": {"type": "object"}},
+                {"name": "alpha", "description": "a", "input_schema": {"type": "object"}}
+            ],
+            "messages": [{"role": "user", "content": "Hello"}]
+        });
+        std::fs::write(&req_path, serde_json::to_string_pretty(&raw_req).unwrap()).unwrap();
+
+        let outcome = run_heal(&HealCmdOptions {
+            input: req_path.display().to_string(),
+            ..HealCmdOptions::default()
+        })
+        .expect("run_heal");
+        assert!(outcome.changed);
+        assert!(!outcome.heal_actions.is_empty());
+        assert_eq!(outcome.request["tools"][0]["name"], "alpha");
+        assert_eq!(outcome.request["tools"][1]["name"], "zeta");
+
+        let report: Value = serde_json::from_str(&render_heal_output(&outcome, true)).unwrap();
+        assert_eq!(report["changed"], true);
+        assert_eq!(report["request"]["tools"][0]["name"], "alpha");
+
+        let raw_out: Value = serde_json::from_str(&render_heal_output(&outcome, false)).unwrap();
+        assert!(raw_out.get("heal_actions").is_none());
+        assert_eq!(raw_out["tools"][0]["name"], "alpha");
+        let _ = std::fs::remove_file(&req_path);
     }
 }
