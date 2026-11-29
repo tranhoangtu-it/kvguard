@@ -222,6 +222,13 @@ fn print_prices(args: PricesArgs) -> Result<()> {
         }
     }
 
+    if let Some(min_sav) = args.min_savings {
+        if !min_sav.is_finite() || min_sav < 0.0 {
+            anyhow::bail!("--min-savings must be a finite non-negative USD amount, got {min_sav}");
+        }
+        entries.retain(|(_, price, _)| (price.input - price.cache_read) >= min_sav);
+    }
+
     match args.sort {
         PricesSort::Table => {}
         PricesSort::Pattern => entries.sort_by(|a, b| {

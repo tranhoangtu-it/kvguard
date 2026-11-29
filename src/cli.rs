@@ -195,6 +195,9 @@ pub struct PricesArgs {
     /// Sort price table rows (`table`, `pattern`, `input`, `read`, or `savings`).
     #[arg(long, value_enum, default_value_t = PricesSort::Table)]
     pub sort: PricesSort,
+    /// Keep only models saving at least this many USD/1M tokens (`input - cache_read`).
+    #[arg(long, value_name = "USD")]
+    pub min_savings: Option<f64>,
     /// Output machine-readable JSON.
     #[arg(long)]
     pub json: bool,
@@ -333,6 +336,9 @@ pub struct CheckArgs {
     /// Exclude requests whose model ID matches this case-insensitive substring.
     #[arg(long, value_name = "PATTERN")]
     pub exclude_model: Option<String>,
+    /// Keep only turns belonging to this branch label after session tree lineage is built.
+    #[arg(long, value_name = "LABEL")]
+    pub branch: Option<String>,
     /// Only list busted turns in Markdown/JSON rows while preserving overall summary totals.
     #[arg(long)]
     pub only_busts: bool,
@@ -386,6 +392,7 @@ impl CheckArgs {
             max_waste_usd: self.max_waste_usd,
             model: self.model.clone(),
             exclude_model: self.exclude_model.clone(),
+            branch: self.branch.clone(),
             only_busts: self.only_busts,
             summary_only: self.summary_only,
             heal: self.heal,
@@ -638,5 +645,21 @@ mod tests {
             panic!("expected prices");
         };
         assert_eq!(s_args.sort, PricesSort::Savings);
+
+        let branch_cli =
+            Cli::try_parse_from(["kvguard", "check", "trace.jsonl", "--branch", "main"])
+                .expect("check branch");
+        let Some(Command::Check(b_args)) = branch_cli.command else {
+            panic!("expected check");
+        };
+        assert_eq!(b_args.branch.as_deref(), Some("main"));
+        assert_eq!(b_args.to_options().branch.as_deref(), Some("main"));
+
+        let min_sav_cli = Cli::try_parse_from(["kvguard", "prices", "--min-savings", "0.15"])
+            .expect("prices min-savings");
+        let Some(Command::Prices(ms_args)) = min_sav_cli.command else {
+            panic!("expected prices");
+        };
+        assert_eq!(ms_args.min_savings, Some(0.15));
     }
 }

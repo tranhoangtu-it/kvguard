@@ -951,3 +951,52 @@ fn test_exclude_model_and_prices_sort_cohere() {
     assert_eq!(models[0]["pattern"], "command-r");
     assert_eq!(models[0]["input"], 0.15);
 }
+
+#[test]
+fn test_check_branch_filter_and_llama_min_savings_prices() {
+    let dir = fixture("history-mutation");
+    let branch_ok = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args([
+            "check",
+            &dir.join("turn-*.json").display().to_string(),
+            "--branch",
+            "main",
+            "--json",
+        ])
+        .output()
+        .expect("check --branch main");
+    assert_eq!(branch_ok.status.code(), Some(0));
+    let doc: Value = serde_json::from_slice(&branch_ok.stdout).expect("valid branch check json");
+    assert_eq!(doc["requests"], 3);
+
+    let branch_miss = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args([
+            "check",
+            &dir.join("turn-*.json").display().to_string(),
+            "--branch",
+            "missing-branch",
+        ])
+        .output()
+        .expect("check --branch missing");
+    assert_eq!(branch_miss.status.code(), Some(2));
+
+    let llama_prices = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args([
+            "prices",
+            "--filter",
+            "llama",
+            "--min-savings",
+            "0.15",
+            "--sort",
+            "savings",
+            "--json",
+        ])
+        .output()
+        .expect("prices llama min-savings");
+    assert_eq!(llama_prices.status.code(), Some(0));
+    let llama_doc: Value = serde_json::from_slice(&llama_prices.stdout).expect("valid llama json");
+    let models = llama_doc["models"].as_array().expect("models array");
+    assert_eq!(models.len(), 2);
+    assert_eq!(models[0]["pattern"], "llama-4-maverick");
+    assert_eq!(models[1]["pattern"], "llama-3.3-70b");
+}

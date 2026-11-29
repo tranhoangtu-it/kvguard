@@ -143,7 +143,7 @@ kvguard --record trace.jsonl -- my-agent run-scenario   # record once, commit th
 kvguard check trace.jsonl --fail-on-bust --max-busts 0 --min-hit-rate 0.95 --min-requests 2 --max-waste-usd 0.50
 kvguard check trace.jsonl --heal --fail-on-heal               # fail if client needed runtime healing
 kvguard check trace.jsonl --model claude-sonnet --only-busts   # filter by model and show only busted turns
-kvguard check trace.jsonl --exclude-model haiku --summary-only # exclude noisy models and emit concise verdict
+kvguard check trace.jsonl --exclude-model haiku --branch main --summary-only # isolate a single branch and emit concise verdict
 kvguard check trace.jsonl --json                        # machine-readable CI summary (shorthand for --format json)
 kvguard check trace.jsonl --format sarif -o kvguard.sarif
 kvguard check trace.jsonl --format junit -o kvguard.xml
@@ -151,7 +151,7 @@ kvguard diff turn1.json turn2.json --heal --fail-on-heal --fail-on-bust --min-hi
 kvguard diff turn1.json turn2.json --format sarif -o diff.sarif
 kvguard heal turn2.json --check -o turn2.healed.json     # canonicalize tools/schemas/headers offline (exit 1 if changes needed)
 kvguard heal turn2.json --in-place                       # rewrite standalone request JSON in place only when changes are needed
-kvguard prices --filter command --sort savings --json -o prices.json # inspect cache pricing (Claude, GPT, Gemini, DeepSeek, Grok, Qwen, Mistral, Cohere)
+kvguard prices --filter llama --min-savings 0.15 --sort savings --json -o prices.json # inspect cache pricing (Claude, GPT, Gemini, DeepSeek, Grok, Qwen, Mistral, Cohere, Llama)
 kvguard prices --validate prices.json                   # validate custom --prices overrides file before running CI
 ```
 

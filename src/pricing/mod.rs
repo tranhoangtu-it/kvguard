@@ -125,6 +125,9 @@ const PRICE_TABLE: &[(&str, Price)] = &[
     ("command-r-plus", openai(2.50, 0.25)),
     ("command-a", openai(2.50, 0.25)),
     ("command-r", openai(0.15, 0.015)),
+    ("llama-4-maverick", openai(0.27, 0.07)),
+    ("llama-4-scout", openai(0.11, 0.03)),
+    ("llama-3.3-70b", openai(0.23, 0.06)),
 ];
 
 /// Look up a price by model id (case-insensitive substring match).
@@ -239,6 +242,9 @@ mod tests {
         assert_eq!(price_for("command-a").unwrap().input, 2.50);
         assert_eq!(price_for("command-r-plus").unwrap().cache_read, 0.25);
         assert_eq!(price_for("command-r-08-2024").unwrap().input, 0.15);
+        assert_eq!(price_for("llama-4-maverick").unwrap().cache_read, 0.07);
+        assert_eq!(price_for("llama-4-scout").unwrap().input, 0.11);
+        assert_eq!(price_for("meta-llama-3.3-70b").unwrap().cache_read, 0.06);
         assert!(price_for("qwen3-coder-30b").is_none());
     }
 

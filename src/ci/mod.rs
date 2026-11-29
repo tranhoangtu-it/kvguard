@@ -40,6 +40,8 @@ pub struct CheckOptions {
     pub model: Option<String>,
     /// Exclude requests whose model ID matches this case-insensitive substring.
     pub exclude_model: Option<String>,
+    /// Keep only rows belonging to this session-tree branch label (case-insensitive).
+    pub branch: Option<String>,
     /// Only include busted turns in per-row Markdown/JSON tables while preserving totals.
     pub only_busts: bool,
     /// Omit per-row tables/diffs in Markdown and JSON output, keeping overall KPIs and verdict.
@@ -228,6 +230,17 @@ pub fn run_check(opts: &CheckOptions) -> Result<CheckReport> {
             parent_prefix_tokens,
             diagnosis: analysis.diagnosis,
         });
+    }
+    if let Some(branch) = opts
+        .branch
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        rows.retain(|r| r.branch.eq_ignore_ascii_case(branch));
+        if rows.is_empty() {
+            bail!("no requests matched --branch {branch:?}");
+        }
     }
     Ok(CheckReport { rows })
 }
