@@ -1163,3 +1163,50 @@ fn test_prices_max_input_and_grok4_mistral_code_pricing() {
         .expect("prices --max-input -1");
     assert_ne!(neg.status.code(), Some(0));
 }
+
+#[test]
+fn test_prices_csv_format_and_nemotron_jamba_pricing() {
+    for (pattern, expected_input) in [
+        ("nemotron-ultra", 0.6),
+        ("nemotron-super", 0.3),
+        ("jamba-1.6-large", 2.0),
+        ("jamba-1.6-mini", 0.2),
+    ] {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+            .args(["prices", "--filter", pattern, "--json"])
+            .output()
+            .expect("prices model filter");
+        assert_eq!(out.status.code(), Some(0));
+        let doc: Value = serde_json::from_slice(&out.stdout).expect("valid model json");
+        let rows = doc["models"].as_array().expect("models array");
+        assert!(
+            rows.iter()
+                .any(|r| r["pattern"] == pattern && r["input"] == expected_input),
+            "missing expected pricing for {pattern}: {doc}"
+        );
+    }
+
+    let csv_out = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args(["prices", "--filter", "jamba", "--format", "csv"])
+        .output()
+        .expect("prices --format csv");
+    assert_eq!(csv_out.status.code(), Some(0));
+    let csv_text = String::from_utf8(csv_out.stdout).expect("utf8 csv");
+    let lines: Vec<&str> = csv_text.lines().collect();
+    assert_eq!(
+        lines.first().copied(),
+        Some(
+            "pattern,source,input_usd_per_1m,write_5m_usd_per_1m,write_1h_usd_per_1m,cache_read_usd_per_1m,min_cacheable_tokens"
+        )
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("jamba-1.6-large,builtin,2.0000,"))
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("jamba-1.6-mini,builtin,0.2000,"))
+    );
+}

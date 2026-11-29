@@ -175,6 +175,15 @@ pub enum PricesSort {
     Savings,
 }
 
+/// Output format for `kvguard prices`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, clap::ValueEnum)]
+pub enum PricesFormat {
+    #[default]
+    Markdown,
+    Json,
+    Csv,
+}
+
 #[derive(Debug, Clone, Args)]
 pub struct PricesArgs {
     /// Inspect pricing and cache waste estimates for a single model ID.
@@ -207,12 +216,25 @@ pub struct PricesArgs {
     /// Show only entries loaded from `--prices` overrides (skip built-in table rows).
     #[arg(long)]
     pub overrides_only: bool,
-    /// Output machine-readable JSON.
+    /// Output format (`markdown`, `json`, or `csv`).
+    #[arg(long, value_enum, default_value_t = PricesFormat::Markdown)]
+    pub format: PricesFormat,
+    /// Output machine-readable JSON (shorthand for `--format json`).
     #[arg(long)]
     pub json: bool,
     /// Write pricing output to this file instead of stdout.
     #[arg(long, short = 'o')]
     pub output: Option<PathBuf>,
+}
+
+impl PricesArgs {
+    pub fn effective_format(&self) -> PricesFormat {
+        if self.json {
+            PricesFormat::Json
+        } else {
+            self.format
+        }
+    }
 }
 
 #[derive(Debug, Clone, Args)]
@@ -681,6 +703,14 @@ mod tests {
             panic!("expected prices");
         };
         assert_eq!(mi_args.max_input, Some(0.5));
+        assert_eq!(mi_args.effective_format(), PricesFormat::Markdown);
+
+        let csv_cli = Cli::try_parse_from(["kvguard", "prices", "--format", "csv"])
+            .expect("prices format csv");
+        let Some(Command::Prices(csv_args)) = csv_cli.command else {
+            panic!("expected prices");
+        };
+        assert_eq!(csv_args.effective_format(), PricesFormat::Csv);
 
         let check_sort_cli =
             Cli::try_parse_from(["kvguard", "check", "trace.jsonl", "--sort", "waste"])

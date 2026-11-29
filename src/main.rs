@@ -8,7 +8,9 @@ use std::time::Duration;
 use anyhow::Result;
 use clap::Parser;
 
-use kvguard::cli::{Cli, Command, DiffFormat, PricesArgs, PricesSort, ProxyArgs, StatusArgs};
+use kvguard::cli::{
+    Cli, Command, DiffFormat, PricesArgs, PricesFormat, PricesSort, ProxyArgs, StatusArgs,
+};
 use kvguard::monitor::{Monitor, TurnStatus, render_status_line};
 use kvguard::pricing::{
     active_overrides, builtin_table, min_cacheable_tokens, price_for, saved_usd, wasted_usd,
@@ -126,12 +128,25 @@ async fn status(args: StatusArgs) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn csv_field(value: &str) -> String {
+    if value.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", value.replace('"', "\"\""))
+    } else {
+        value.to_string()
+    }
+}
+
 fn print_prices(args: PricesArgs) -> Result<()> {
     use std::fmt::Write as _;
 
+    let fmt = args.effective_format();
+
     if let Some(validate_path) = args.validate.as_deref() {
+        if fmt == PricesFormat::Csv {
+            anyhow::bail!("--format csv is only supported for price table listings");
+        }
         let entries = kvguard::pricing::parse_overrides_file(validate_path)?;
-        let rendered = if args.json {
+        let rendered = if fmt == PricesFormat::Json {
             let doc = serde_json::json!({
                 "valid": true,
                 "path": validate_path.display().to_string(),
@@ -159,6 +174,9 @@ fn print_prices(args: PricesArgs) -> Result<()> {
     }
 
     if let Some(model) = args.model.as_deref() {
+        if fmt == PricesFormat::Csv {
+            anyhow::bail!("--format csv is only supported for price table listings");
+        }
         let price = price_for(model)
             .ok_or_else(|| anyhow::anyhow!("unknown model pricing for {model:?}"))?;
         let min_tok = min_cacheable_tokens(model);
@@ -166,7 +184,7 @@ fn print_prices(args: PricesArgs) -> Result<()> {
         let save = saved_usd(price, args.tokens);
         let waste_5m = wasted_usd(price, args.tokens, false);
         let waste_1h = wasted_usd(price, args.tokens, true);
-        let rendered = if args.json {
+        let rendered = if fmt == PricesFormat::Json {
             let doc = serde_json::json!({
                 "model": model,
                 "tokens": args.tokens,
@@ -274,43 +292,66 @@ fn print_prices(args: PricesArgs) -> Result<()> {
         entries.truncate(limit);
     }
 
-    let rendered = if args.json {
-        let rows: Vec<serde_json::Value> = entries
-            .iter()
-            .map(|(pattern, price, is_override)| {
-                serde_json::json!({
-                    "pattern": pattern,
-                    "override": is_override,
-                    "input": price.input,
-                    "cache_write": price.cache_write,
-                    "write_1h": write_rate(*price, true),
-                    "cache_read": price.cache_read,
-                    "min_cacheable_tokens": min_cacheable_tokens(pattern),
+    let rendered = match fmt {
+        PricesFormat::Json => {
+            let rows: Vec<serde_json::Value> = entries
+                .iter()
+                .map(|(pattern, price, is_override)| {
+                    serde_json::json!({
+                        "pattern": pattern,
+                        "override": is_override,
+                        "input": price.input,
+                        "cache_write": price.cache_write,
+                        "write_1h": write_rate(*price, true),
+                        "cache_read": price.cache_read,
+                        "min_cacheable_tokens": min_cacheable_tokens(pattern),
+                    })
                 })
-            })
-            .collect();
-        format!(
-            "{}\n",
-            serde_json::to_string_pretty(&serde_json::json!({ "models": rows }))?
-        )
-    } else {
-        let mut out = String::from(
-            "| pattern | source | input ($/1M) | write 5m ($/1M) | write 1h ($/1M) | read ($/1M) | min tokens |\n\
-             |---|---|---:|---:|---:|---:|---:|\n",
-        );
-        for (pattern, price, is_override) in entries {
-            let src = if is_override { "override" } else { "builtin" };
-            let _ = writeln!(
-                out,
-                "| `{pattern}` | {src} | {:.4} | {:.4} | {:.4} | {:.4} | {} |",
-                price.input,
-                price.cache_write,
-                write_rate(price, true),
-                price.cache_read,
-                min_cacheable_tokens(pattern),
-            );
+                .collect();
+            format!(
+                "{}\n",
+                serde_json::to_string_pretty(&serde_json::json!({ "models": rows }))?
+            )
         }
-        out
+        PricesFormat::Csv => {
+            let mut out = String::from(
+                "pattern,source,input_usd_per_1m,write_5m_usd_per_1m,write_1h_usd_per_1m,cache_read_usd_per_1m,min_cacheable_tokens\n",
+            );
+            for (pattern, price, is_override) in entries {
+                let src = if is_override { "override" } else { "builtin" };
+                let _ = writeln!(
+                    out,
+                    "{},{},{:.4},{:.4},{:.4},{:.4},{}",
+                    csv_field(pattern),
+                    src,
+                    price.input,
+                    price.cache_write,
+                    write_rate(price, true),
+                    price.cache_read,
+                    min_cacheable_tokens(pattern),
+                );
+            }
+            out
+        }
+        PricesFormat::Markdown => {
+            let mut out = String::from(
+                "| pattern | source | input ($/1M) | write 5m ($/1M) | write 1h ($/1M) | read ($/1M) | min tokens |\n\
+                 |---|---|---:|---:|---:|---:|---:|\n",
+            );
+            for (pattern, price, is_override) in entries {
+                let src = if is_override { "override" } else { "builtin" };
+                let _ = writeln!(
+                    out,
+                    "| `{pattern}` | {src} | {:.4} | {:.4} | {:.4} | {:.4} | {} |",
+                    price.input,
+                    price.cache_write,
+                    write_rate(price, true),
+                    price.cache_read,
+                    min_cacheable_tokens(pattern),
+                );
+            }
+            out
+        }
     };
     write_or_print(args.output.as_deref(), &rendered)
 }
