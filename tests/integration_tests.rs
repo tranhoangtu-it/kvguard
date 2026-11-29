@@ -874,3 +874,39 @@ fn test_heal_in_place_and_check_fail_on_heal() {
 
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn test_check_json_and_diff_min_hit_rate() {
+    let dir = fixture("history-mutation");
+    let turn2 = dir.join("turn-2.json").display().to_string();
+    let turn3 = dir.join("turn-3.json").display().to_string();
+
+    let check_json = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args([
+            "check",
+            &dir.join("turn-*.json").display().to_string(),
+            "--json",
+        ])
+        .output()
+        .expect("run kvguard check --json");
+    assert_eq!(check_json.status.code(), Some(0));
+    let doc: Value = serde_json::from_slice(&check_json.stdout).expect("valid json");
+    assert_eq!(doc["busts"], 1);
+
+    let diff_fail = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args(["diff", &turn2, &turn3, "--min-hit-rate", "0.95", "--json"])
+        .output()
+        .expect("run kvguard diff --min-hit-rate");
+    assert_eq!(diff_fail.status.code(), Some(1));
+    let diff_doc: Value = serde_json::from_slice(&diff_fail.stdout).expect("valid diff json");
+    assert!(diff_doc["reuse_rate"].as_f64().unwrap() < 0.95);
+
+    let qwen_price = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args(["prices", "--model", "qwen-max", "--json"])
+        .output()
+        .expect("run kvguard prices qwen-max");
+    assert_eq!(qwen_price.status.code(), Some(0));
+    let qwen_doc: Value = serde_json::from_slice(&qwen_price.stdout).expect("valid qwen prices");
+    assert_eq!(qwen_doc["price"]["input"], 1.60);
+    assert_eq!(qwen_doc["price"]["cache_read"], 0.32);
+}

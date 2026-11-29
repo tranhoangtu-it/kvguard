@@ -117,6 +117,11 @@ const PRICE_TABLE: &[(&str, Price)] = &[
     ("deepseek-v3", openai(0.27, 0.07)),
     ("grok-3-mini", openai(0.30, 0.075)),
     ("grok-3", openai(3.0, 0.75)),
+    ("qwen-max", openai(1.60, 0.32)),
+    ("qwen-plus", openai(0.40, 0.08)),
+    ("qwen-turbo", openai(0.05, 0.01)),
+    ("mistral-large", openai(2.00, 0.20)),
+    ("codestral", openai(0.30, 0.03)),
 ];
 
 /// Look up a price by model id (case-insensitive substring match).
@@ -222,6 +227,12 @@ mod tests {
         assert_eq!(price_for("o3-mini").unwrap().cache_read, 0.55);
         assert_eq!(price_for("o1").unwrap().input, 15.0);
         assert_eq!(price_for("o1").unwrap().cache_read, 7.5);
+        assert_eq!(price_for("qwen-max").unwrap().input, 1.60);
+        assert_eq!(price_for("qwen-max").unwrap().cache_read, 0.32);
+        assert_eq!(price_for("qwen-plus").unwrap().input, 0.40);
+        assert_eq!(price_for("qwen-turbo").unwrap().cache_read, 0.01);
+        assert_eq!(price_for("mistral-large").unwrap().input, 2.00);
+        assert_eq!(price_for("codestral").unwrap().cache_read, 0.03);
         assert!(price_for("qwen3-coder-30b").is_none());
     }
 

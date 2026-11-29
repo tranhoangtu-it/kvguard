@@ -126,6 +126,9 @@ pub struct DiffArgs {
     /// Exit 1 when estimated 5m bust waste exceeds this USD threshold.
     #[arg(long)]
     pub max_waste_usd: Option<f64>,
+    /// Exit 1 when prefix reuse rate drops below this value (0.0–1.0).
+    #[arg(long)]
+    pub min_hit_rate: Option<f64>,
     /// Output format (`human`, `json`, `markdown`, or `sarif`).
     #[arg(long, value_enum, default_value_t = DiffFormat::Human)]
     pub format: DiffFormat,
@@ -156,6 +159,7 @@ impl DiffArgs {
             heal_options: self.heal_rules.options(),
             api: self.api,
             chat_template: self.chat_template.clone(),
+            min_hit_rate: self.min_hit_rate,
         }
     }
 }
@@ -336,6 +340,9 @@ pub struct CheckArgs {
     /// Output report format (`markdown`, `json`, `sarif`, or `junit`).
     #[arg(long, value_enum, default_value_t = ReportFormat::Markdown)]
     pub format: ReportFormat,
+    /// Output machine-readable JSON (shorthand for `--format json`).
+    #[arg(long, conflicts_with = "format")]
+    pub json: bool,
     /// Write the report to this file instead of stdout.
     #[arg(long, short = 'o')]
     pub output: Option<PathBuf>,
@@ -344,6 +351,14 @@ pub struct CheckArgs {
 }
 
 impl CheckArgs {
+    pub fn effective_format(&self) -> ReportFormat {
+        if self.json {
+            ReportFormat::Json
+        } else {
+            self.format
+        }
+    }
+
     pub fn to_options(&self) -> CheckOptions {
         CheckOptions {
             inputs: self.files.clone(),
@@ -551,5 +566,38 @@ mod tests {
         };
         assert_eq!(p_args.validate, Some(PathBuf::from("custom-prices.json")));
         assert!(p_args.json);
+
+        let check_json = Cli::try_parse_from(["kvguard", "check", "trace.jsonl", "--json"])
+            .expect("check --json");
+        let Some(Command::Check(cj_args)) = check_json.command else {
+            panic!("expected check");
+        };
+        assert_eq!(cj_args.effective_format(), ReportFormat::Json);
+        assert!(
+            Cli::try_parse_from([
+                "kvguard",
+                "check",
+                "trace.jsonl",
+                "--json",
+                "--format",
+                "sarif"
+            ])
+            .is_err()
+        );
+
+        let diff_min_hit = Cli::try_parse_from([
+            "kvguard",
+            "diff",
+            "a.json",
+            "b.json",
+            "--min-hit-rate",
+            "0.9",
+        ])
+        .expect("diff min hit rate");
+        let Some(Command::Diff(dmh_args)) = diff_min_hit.command else {
+            panic!("expected diff");
+        };
+        assert_eq!(dmh_args.min_hit_rate, Some(0.9));
+        assert_eq!(dmh_args.to_options().min_hit_rate, Some(0.9));
     }
 }

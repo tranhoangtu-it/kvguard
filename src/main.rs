@@ -44,7 +44,7 @@ async fn dispatch(cli: Cli) -> Result<ExitCode> {
                 kvguard::pricing::load_overrides(prices)?;
             }
             let report = ci::run_check(&opts)?;
-            let rendered = match args.format {
+            let rendered = match args.effective_format() {
                 ci::ReportFormat::Markdown => ci::render_markdown(&report, &opts),
                 ci::ReportFormat::Json => ci::render_json(&report, &opts),
                 ci::ReportFormat::Sarif => ci::render_sarif(&report, &opts),
@@ -81,6 +81,7 @@ async fn dispatch(cli: Cli) -> Result<ExitCode> {
             if (args.fail_on_bust && outcome.busted)
                 || (args.fail_on_heal && outcome.requires_heal())
                 || outcome.exceeds_waste_budget(args.max_waste_usd)
+                || outcome.below_min_hit_rate(args.min_hit_rate)
             {
                 Ok(ExitCode::from(1))
             } else {

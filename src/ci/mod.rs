@@ -319,6 +319,7 @@ pub struct DiffOptions {
     pub heal_options: HealOptions,
     pub api: Option<ApiKind>,
     pub chat_template: Option<PathBuf>,
+    pub min_hit_rate: Option<f64>,
 }
 
 /// Result of comparing two requests offline via `kvguard diff`.
@@ -334,6 +335,7 @@ pub struct DiffOutcome {
     pub est_prompt_tokens: u64,
     pub est_reused_tokens: u64,
     pub parent_tokens: u64,
+    pub reuse_rate: f64,
     pub est_waste_5m_usd: Option<f64>,
     pub est_waste_1h_usd: Option<f64>,
     pub diagnosis: Option<Diagnosis>,
@@ -349,10 +351,20 @@ impl DiffOutcome {
     pub fn exceeds_waste_budget(&self, max_waste_usd: Option<f64>) -> bool {
         self.busted && max_waste_usd.is_some_and(|max| self.est_waste_5m_usd.unwrap_or(0.0) > max)
     }
+
+    /// Returns true when `reuse_rate` falls below `min_hit_rate`.
+    pub fn below_min_hit_rate(&self, min_hit_rate: Option<f64>) -> bool {
+        min_hit_rate.is_some_and(|min| self.reuse_rate < min)
+    }
 }
 
 /// Compare two request payloads offline and diagnose any cache-prefix divergence.
 pub fn run_diff(opts: &DiffOptions) -> Result<DiffOutcome> {
+    if let Some(min_rate) = opts.min_hit_rate
+        && (!min_rate.is_finite() || !(0.0..=1.0).contains(&min_rate))
+    {
+        bail!("--min-hit-rate must be between 0.0 and 1.0");
+    }
     let parent_in = load_single_input(&opts.parent, opts.api)?;
     let curr_in = load_single_input(&opts.current, opts.api)?;
     let jinja = opts
@@ -392,6 +404,11 @@ pub fn run_diff(opts: &DiffOptions) -> Result<DiffOutcome> {
         Some(d) => d.parent_tokens as u64,
         None => analysis.est_reused_tokens,
     };
+    let reuse_rate = if parent_tokens == 0 {
+        1.0
+    } else {
+        (analysis.est_reused_tokens as f64 / parent_tokens as f64).clamp(0.0, 1.0)
+    };
     let (est_waste_5m_usd, est_waste_1h_usd) = match (
         &analysis.diagnosis,
         crate::pricing::price_for(&curr_snap.model),
@@ -430,6 +447,7 @@ pub fn run_diff(opts: &DiffOptions) -> Result<DiffOutcome> {
         est_prompt_tokens: analysis.est_prompt_tokens,
         est_reused_tokens: analysis.est_reused_tokens,
         parent_tokens,
+        reuse_rate,
         est_waste_5m_usd,
         est_waste_1h_usd,
         diagnosis: analysis.diagnosis,
@@ -451,7 +469,7 @@ pub fn render_diff_human(outcome: &DiffOutcome) -> String {
     );
     let _ = writeln!(
         out,
-        "Model: {} | Reused prefix: {} / {} tokens | Total prompt: {} tokens",
+        "Model: {} | Reused prefix: {} / {} tokens ({:.1}% reuse) | Total prompt: {} tokens",
         if outcome.model.is_empty() {
             "(unknown)"
         } else {
@@ -459,6 +477,7 @@ pub fn render_diff_human(outcome: &DiffOutcome) -> String {
         },
         outcome.est_reused_tokens,
         outcome.parent_tokens,
+        outcome.reuse_rate * 100.0,
         outcome.est_prompt_tokens,
     );
     if !outcome.heal_actions.is_empty() {
@@ -512,8 +531,11 @@ pub fn render_diff_markdown(outcome: &DiffOutcome) -> String {
     let _ = writeln!(out, "| model | `{model}` |");
     let _ = writeln!(
         out,
-        "| reused / parent tokens | {} / {} (total prompt: {}) |",
-        outcome.est_reused_tokens, outcome.parent_tokens, outcome.est_prompt_tokens
+        "| reused / parent tokens | {} / {} ({:.1}% reuse; total prompt: {}) |",
+        outcome.est_reused_tokens,
+        outcome.parent_tokens,
+        outcome.reuse_rate * 100.0,
+        outcome.est_prompt_tokens
     );
     if !outcome.heal_actions.is_empty() {
         let _ = writeln!(out, "| healed | {} |", outcome.heal_actions.join(", "));
@@ -1520,10 +1542,19 @@ mod tests {
             est_prompt_tokens: 100,
             est_reused_tokens: 100,
             parent_tokens: 100,
+            reuse_rate: 1.0,
             est_waste_5m_usd: None,
             est_waste_1h_usd: None,
             diagnosis: None,
         };
         assert!(diff_healed.requires_heal());
+        assert!(!diff_healed.below_min_hit_rate(Some(0.95)));
+        assert!(
+            run_diff(&DiffOptions {
+                min_hit_rate: Some(1.5),
+                ..DiffOptions::default()
+            })
+            .is_err()
+        );
     }
 }
