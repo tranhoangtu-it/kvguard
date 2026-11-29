@@ -231,6 +231,13 @@ fn print_prices(args: PricesArgs) -> Result<()> {
         entries.retain(|(_, price, _)| (price.input - price.cache_read) >= min_sav);
     }
 
+    if let Some(max_in) = args.max_input {
+        if !max_in.is_finite() || max_in < 0.0 {
+            anyhow::bail!("--max-input must be a finite non-negative USD amount, got {max_in}");
+        }
+        entries.retain(|(_, price, _)| price.input <= max_in);
+    }
+
     match args.sort {
         PricesSort::Table => {}
         PricesSort::Pattern => entries.sort_by(|a, b| {

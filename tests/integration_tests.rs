@@ -770,9 +770,11 @@ fn test_heal_check_and_prices_filter_output() {
     let filtered_doc: Value =
         serde_json::from_slice(&std::fs::read(&prices_file).unwrap()).expect("prices file json");
     let models = filtered_doc["models"].as_array().expect("models array");
-    assert_eq!(models.len(), 2);
-    assert_eq!(models[0]["pattern"], "grok-3-mini");
-    assert_eq!(models[1]["pattern"], "grok-3");
+    assert_eq!(models.len(), 4);
+    assert_eq!(models[0]["pattern"], "grok-4-fast");
+    assert_eq!(models[1]["pattern"], "grok-4");
+    assert_eq!(models[2]["pattern"], "grok-3-mini");
+    assert_eq!(models[3]["pattern"], "grok-3");
 
     let _ = std::fs::remove_dir_all(&tmp);
 }
@@ -1116,4 +1118,48 @@ fn test_prices_overrides_only_and_glm_minimax_pixtral_pricing() {
             "missing expected pricing for {model_id}: {doc}"
         );
     }
+}
+
+#[test]
+fn test_prices_max_input_and_grok4_mistral_code_pricing() {
+    for (pattern, expected_input) in [
+        ("grok-4-fast", 0.2),
+        ("grok-4", 3.0),
+        ("devstral", 0.1),
+        ("magistral", 2.0),
+    ] {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+            .args(["prices", "--filter", pattern, "--json"])
+            .output()
+            .expect("prices model filter");
+        assert_eq!(out.status.code(), Some(0));
+        let doc: Value = serde_json::from_slice(&out.stdout).expect("valid model json");
+        let rows = doc["models"].as_array().expect("models array");
+        assert!(
+            rows.iter()
+                .any(|r| r["pattern"] == pattern && r["input"] == expected_input),
+            "missing expected pricing for {pattern}: {doc}"
+        );
+    }
+
+    let capped = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args(["prices", "--max-input", "0.25", "--json"])
+        .output()
+        .expect("prices --max-input 0.25");
+    assert_eq!(capped.status.code(), Some(0));
+    let cap_doc: Value = serde_json::from_slice(&capped.stdout).expect("valid max-input json");
+    let cap_rows = cap_doc["models"].as_array().expect("models array");
+    assert!(cap_rows.iter().any(|r| r["pattern"] == "grok-4-fast"));
+    assert!(cap_rows.iter().any(|r| r["pattern"] == "devstral"));
+    assert!(
+        cap_rows
+            .iter()
+            .all(|r| r["input"].as_f64().unwrap_or(999.0) <= 0.25)
+    );
+
+    let neg = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args(["prices", "--max-input", "-1"])
+        .output()
+        .expect("prices --max-input -1");
+    assert_ne!(neg.status.code(), Some(0));
 }
