@@ -257,7 +257,9 @@ fn print_prices(args: PricesArgs) -> Result<()> {
         .filter(|s| !s.is_empty());
 
     let mut entries: Vec<(&str, kvguard::pricing::Price, bool)> = Vec::new();
-    if let Some(overrides) = active_overrides() {
+    if !args.builtin_only
+        && let Some(overrides) = active_overrides()
+    {
         for (pattern, price) in overrides {
             if filter
                 .as_deref()

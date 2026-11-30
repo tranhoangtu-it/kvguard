@@ -1648,7 +1648,7 @@ fn test_prices_min_savings_pct_and_100_models_breeze_sealion_teuken_eurollm() {
     assert_eq!(all_out.status.code(), Some(0));
     let all_doc: Value = serde_json::from_slice(&all_out.stdout).expect("valid all prices json");
     let all_rows = all_doc["models"].as_array().expect("models array");
-    assert_eq!(all_rows.len(), 120);
+    assert_eq!(all_rows.len(), 124);
 
     for (pattern, expected_in, expected_read) in [
         ("breeze-2", 0.09_f64, 0.0225_f64),
@@ -1790,7 +1790,7 @@ fn test_prices_breakeven_sort_and_gemma_qwq_cogito_marin_pricing() {
     assert_eq!(sorted.status.code(), Some(0));
     let sorted_doc: Value = serde_json::from_slice(&sorted.stdout).expect("valid breakeven json");
     let sorted_rows = sorted_doc["models"].as_array().expect("models array");
-    assert_eq!(sorted_rows.len(), 120);
+    assert_eq!(sorted_rows.len(), 124);
     let bes: Vec<f64> = sorted_rows
         .iter()
         .map(|r| {
@@ -1815,7 +1815,7 @@ fn test_prices_breakeven_sort_and_gemma_qwq_cogito_marin_pricing() {
     assert_eq!(zero_only.status.code(), Some(0));
     let zero_doc: Value = serde_json::from_slice(&zero_only.stdout).expect("valid zero-be json");
     let zero_rows = zero_doc["models"].as_array().expect("models array");
-    assert!(zero_rows.len() < 120);
+    assert!(zero_rows.len() < 124);
     assert!(
         zero_rows
             .iter()
@@ -1931,7 +1931,7 @@ fn test_prices_no_write_surcharge_and_kanana_sarashina_plamo_rakuten_pricing() {
     let doc: Value = serde_json::from_slice(&out.stdout).expect("valid no-write-surcharge json");
     let rows = doc["models"].as_array().expect("models array");
     assert!(!rows.is_empty());
-    assert!(rows.len() < 120);
+    assert!(rows.len() < 124);
     assert!(
         rows.iter()
             .all(|r| r["cache_write"].as_f64().unwrap() <= r["input"].as_f64().unwrap() + 1e-12)
@@ -1985,5 +1985,62 @@ fn test_prices_only_write_surcharge_and_swallow_tsuzumi_bielik_ayavision_pricing
         .args(["prices", "--no-write-surcharge", "--only-write-surcharge"])
         .output()
         .expect("conflicting write surcharge flags");
+    assert_ne!(conflict.status.code(), Some(0));
+}
+
+#[test]
+fn test_prices_builtin_only_and_seal_tigerbot_aquila_bluelm_pricing() {
+    for (pattern, expected_in, expected_read) in [
+        ("seal-32b", 0.32_f64, 0.08_f64),
+        ("tigerbot-70b", 0.50_f64, 0.125_f64),
+        ("aquila2-34b", 0.30_f64, 0.075_f64),
+        ("bluelm-7b", 0.12_f64, 0.03_f64),
+    ] {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+            .args(["prices", "--filter", pattern, "--json"])
+            .output()
+            .expect("prices wave 37 model filter");
+        assert_eq!(out.status.code(), Some(0));
+        let doc: Value = serde_json::from_slice(&out.stdout).expect("valid wave 37 json");
+        let rows = doc["models"].as_array().expect("models array");
+        let row = rows
+            .iter()
+            .find(|r| r["pattern"] == pattern)
+            .unwrap_or_else(|| panic!("missing pattern {pattern}"));
+        assert!((row["input"].as_f64().unwrap() - expected_in).abs() < 1e-9);
+        assert!((row["cache_read"].as_f64().unwrap() - expected_read).abs() < 1e-9);
+    }
+
+    let dir = std::env::temp_dir().join(format!("kvguard-w37-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+    let prices_path = dir.join("custom_prices.json");
+    std::fs::write(
+        &prices_path,
+        r#"{"my-w37-override": {"input": 2.0, "cache_write": 2.5, "cache_read": 0.2}}"#,
+    )
+    .expect("write prices");
+
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args([
+            "prices",
+            "--prices",
+            prices_path.to_str().expect("utf8 path"),
+            "--builtin-only",
+            "--json",
+        ])
+        .output()
+        .expect("prices --builtin-only");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(out.status.code(), Some(0));
+    let doc: Value = serde_json::from_slice(&out.stdout).expect("valid builtin-only json");
+    let rows = doc["models"].as_array().expect("models array");
+    assert_eq!(rows.len(), 124);
+    assert!(rows.iter().all(|r| r["override"] == false));
+    assert!(rows.iter().all(|r| r["pattern"] != "my-w37-override"));
+
+    let conflict = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args(["prices", "--overrides-only", "--builtin-only"])
+        .output()
+        .expect("conflicting overrides/builtin flags");
     assert_ne!(conflict.status.code(), Some(0));
 }

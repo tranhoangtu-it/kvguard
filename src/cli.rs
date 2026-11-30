@@ -266,6 +266,9 @@ pub struct PricesArgs {
     /// Show only entries loaded from `--prices` overrides (skip built-in table rows).
     #[arg(long)]
     pub overrides_only: bool,
+    /// Show only built-in table rows (ignore active `--prices` overrides when listing).
+    #[arg(long, conflicts_with = "overrides_only")]
+    pub builtin_only: bool,
     /// Output format (`markdown`, `json`, or `csv`).
     #[arg(long, value_enum, default_value_t = PricesFormat::Markdown)]
     pub format: PricesFormat,
@@ -919,6 +922,19 @@ mod tests {
                 "--only-write-surcharge",
             ])
             .is_err()
+        );
+
+        let builtin_cli = Cli::try_parse_from(["kvguard", "prices", "--builtin-only"])
+            .expect("prices --builtin-only");
+        let Some(Command::Prices(builtin_args)) = builtin_cli.command else {
+            panic!("expected prices");
+        };
+        assert!(builtin_args.builtin_only);
+        assert!(!builtin_args.overrides_only);
+
+        assert!(
+            Cli::try_parse_from(["kvguard", "prices", "--overrides-only", "--builtin-only"])
+                .is_err()
         );
     }
 }
