@@ -144,6 +144,34 @@ fn validate_non_neg_usd(flag: &str, value: f64) -> Result<f64> {
     Ok(value)
 }
 
+fn filter_usd_band(
+    entries: &mut Vec<(&str, kvguard::pricing::Price, bool)>,
+    min_flag: &str,
+    min_val: Option<f64>,
+    max_flag: &str,
+    max_val: Option<f64>,
+    extract: fn(&kvguard::pricing::Price) -> f64,
+) -> Result<()> {
+    let min_bound = min_val
+        .map(|v| validate_non_neg_usd(min_flag, v))
+        .transpose()?;
+    let max_bound = max_val
+        .map(|v| validate_non_neg_usd(max_flag, v))
+        .transpose()?;
+    if let (Some(lo), Some(hi)) = (min_bound, max_bound)
+        && lo > hi
+    {
+        anyhow::bail!("{min_flag} ({lo}) cannot exceed {max_flag} ({hi})");
+    }
+    if let Some(lo) = min_bound {
+        entries.retain(|(_, price, _)| extract(price) >= lo);
+    }
+    if let Some(hi) = max_bound {
+        entries.retain(|(_, price, _)| extract(price) <= hi);
+    }
+    Ok(())
+}
+
 fn print_prices(args: PricesArgs) -> Result<()> {
     use std::fmt::Write as _;
 
@@ -264,25 +292,22 @@ fn print_prices(args: PricesArgs) -> Result<()> {
         entries.retain(|(_, price, _)| (price.input - price.cache_read) >= bound);
     }
 
-    if let Some(min_in) = args.min_input {
-        let bound = validate_non_neg_usd("--min-input", min_in)?;
-        entries.retain(|(_, price, _)| price.input >= bound);
-    }
-
-    if let Some(max_in) = args.max_input {
-        let bound = validate_non_neg_usd("--max-input", max_in)?;
-        if let Some(min_in) = args.min_input
-            && min_in > bound
-        {
-            anyhow::bail!("--min-input ({min_in}) cannot exceed --max-input ({bound})");
-        }
-        entries.retain(|(_, price, _)| price.input <= bound);
-    }
-
-    if let Some(max_rd) = args.max_read {
-        let bound = validate_non_neg_usd("--max-read", max_rd)?;
-        entries.retain(|(_, price, _)| price.cache_read <= bound);
-    }
+    filter_usd_band(
+        &mut entries,
+        "--min-input",
+        args.min_input,
+        "--max-input",
+        args.max_input,
+        |p| p.input,
+    )?;
+    filter_usd_band(
+        &mut entries,
+        "--min-read",
+        args.min_read,
+        "--max-read",
+        args.max_read,
+        |p| p.cache_read,
+    )?;
 
     match args.sort {
         PricesSort::Table => {}

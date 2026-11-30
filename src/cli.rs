@@ -217,6 +217,9 @@ pub struct PricesArgs {
     /// Keep only models whose input price is at most USD/1M tokens.
     #[arg(long, value_name = "USD")]
     pub max_input: Option<f64>,
+    /// Keep only models whose cached read price is at least USD/1M tokens.
+    #[arg(long, value_name = "USD")]
+    pub min_read: Option<f64>,
     /// Keep only models whose cached read price is at most USD/1M tokens.
     #[arg(long, value_name = "USD")]
     pub max_read: Option<f64>,

@@ -1420,3 +1420,59 @@ fn test_prices_max_read_and_step_doubao_hunyuan_ernie_pricing() {
         .expect("prices negative --max-read");
     assert_ne!(neg_read.status.code(), Some(0));
 }
+
+#[test]
+fn test_prices_min_read_and_internlm_baichuan_spark_telechat_pricing() {
+    for (pattern, expected_input, expected_read) in [
+        ("internlm3-8b", 0.10, 0.025),
+        ("baichuan4-turbo", 2.00, 0.50),
+        ("spark-4.0-ultra", 1.80, 0.45),
+        ("telechat-2", 0.35, 0.0875),
+    ] {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+            .args(["prices", "--filter", pattern, "--json"])
+            .output()
+            .expect("prices new model filter");
+        assert_eq!(out.status.code(), Some(0));
+        let doc: Value = serde_json::from_slice(&out.stdout).expect("valid model json");
+        let rows = doc["models"].as_array().expect("models array");
+        assert!(
+            rows.iter().any(|r| r["pattern"] == pattern
+                && r["input"] == expected_input
+                && r["cache_read"] == expected_read),
+            "missing expected pricing for {pattern}: {doc}"
+        );
+    }
+
+    let read_band = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args([
+            "prices",
+            "--min-read",
+            "0.40",
+            "--max-read",
+            "0.55",
+            "--sort",
+            "read",
+            "--json",
+        ])
+        .output()
+        .expect("prices --min-read --max-read");
+    assert_eq!(read_band.status.code(), Some(0));
+    let doc: Value = serde_json::from_slice(&read_band.stdout).expect("valid read band json");
+    let rows = doc["models"].as_array().expect("models array");
+    assert!(!rows.is_empty());
+    assert!(rows.iter().all(|r| {
+        let rd = r["cache_read"].as_f64().unwrap();
+        (0.40..=0.55).contains(&rd)
+    }));
+    assert!(
+        rows.iter()
+            .any(|r| r["pattern"] == "baichuan4-turbo" || r["pattern"] == "spark-4.0-ultra")
+    );
+
+    let bad_band = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args(["prices", "--min-read", "1.0", "--max-read", "0.2"])
+        .output()
+        .expect("prices invalid read bounds");
+    assert_ne!(bad_band.status.code(), Some(0));
+}
