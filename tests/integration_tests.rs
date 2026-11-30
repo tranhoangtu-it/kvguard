@@ -1644,11 +1644,11 @@ fn test_prices_min_savings_pct_and_100_models_breeze_sealion_teuken_eurollm() {
     let all_out = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
         .args(["prices", "--json"])
         .output()
-        .expect("prices --json all 100 models");
+        .expect("prices --json all 104 models");
     assert_eq!(all_out.status.code(), Some(0));
     let all_doc: Value = serde_json::from_slice(&all_out.stdout).expect("valid all prices json");
     let all_rows = all_doc["models"].as_array().expect("models array");
-    assert_eq!(all_rows.len(), 100);
+    assert_eq!(all_rows.len(), 104);
 
     for (pattern, expected_in, expected_read) in [
         ("breeze-2", 0.09_f64, 0.0225_f64),
@@ -1684,4 +1684,71 @@ fn test_prices_min_savings_pct_and_100_models_breeze_sealion_teuken_eurollm() {
         .output()
         .expect("prices --min-savings-pct 101");
     assert_ne!(bad_pct.status.code(), Some(0));
+}
+
+#[test]
+fn test_prices_max_savings_pct_sort_and_jais_saba_sarvam_viking_pricing() {
+    for (pattern, expected_in, expected_read) in [
+        ("jais-70b", 0.50_f64, 0.125_f64),
+        ("saba-24b", 0.79_f64, 0.1975_f64),
+        ("sarvam-m", 0.22_f64, 0.055_f64),
+        ("viking-33b", 0.30_f64, 0.075_f64),
+    ] {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+            .args(["prices", "--filter", pattern, "--json"])
+            .output()
+            .expect("prices wave 32 model filter");
+        assert_eq!(out.status.code(), Some(0));
+        let doc: Value = serde_json::from_slice(&out.stdout).expect("valid wave 32 json");
+        let rows = doc["models"].as_array().expect("models array");
+        let row = rows
+            .iter()
+            .find(|r| r["pattern"] == pattern)
+            .unwrap_or_else(|| panic!("missing pattern {pattern}"));
+        assert!((row["input"].as_f64().unwrap() - expected_in).abs() < 1e-9);
+        assert!((row["cache_read"].as_f64().unwrap() - expected_read).abs() < 1e-9);
+    }
+
+    let pct_band = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args([
+            "prices",
+            "--min-savings-pct",
+            "70",
+            "--max-savings-pct",
+            "80",
+            "--sort",
+            "savings-pct",
+            "--json",
+        ])
+        .output()
+        .expect("prices --max-savings-pct --sort savings-pct");
+    assert_eq!(pct_band.status.code(), Some(0));
+    let doc: Value = serde_json::from_slice(&pct_band.stdout).expect("valid pct band json");
+    let rows = doc["models"].as_array().expect("models array");
+    assert!(!rows.is_empty());
+    let pcts: Vec<f64> = rows
+        .iter()
+        .map(|r| {
+            let inp = r["input"].as_f64().unwrap();
+            let read = r["cache_read"].as_f64().unwrap();
+            assert!(inp > 0.0);
+            let pct = (inp - read) / inp * 100.0;
+            assert!((70.0 - 1e-9..=80.0 + 1e-9).contains(&pct));
+            pct
+        })
+        .collect();
+    assert!(pcts.windows(2).all(|pair| pair[0] >= pair[1] - 1e-12));
+    assert!(rows.iter().any(|r| r["pattern"] == "jais-70b"));
+
+    let inverted_pct = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args([
+            "prices",
+            "--min-savings-pct",
+            "85",
+            "--max-savings-pct",
+            "70",
+        ])
+        .output()
+        .expect("prices inverted pct bounds");
+    assert_ne!(inverted_pct.status.code(), Some(0));
 }

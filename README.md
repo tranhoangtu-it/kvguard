@@ -155,7 +155,7 @@ kvguard diff turn1.json turn2.json --format sarif -o diff.sarif
 kvguard diff turn1.json turn2.json --format junit -o diff.xml
 kvguard heal turn2.json --check -o turn2.healed.json     # canonicalize tools/schemas/headers offline (exit 1 if changes needed)
 kvguard heal turn2.json --in-place                       # rewrite standalone request JSON in place only when changes are needed
-kvguard prices --filter nova --min-write 0.15 --max-write 1.50 --sort write --reverse --json -o prices.json # inspect 100 built-in models (Claude, GPT, Gemini, DeepSeek, Grok 4, Devstral, Magistral, Nemotron, Jamba, Yi, Bamba, Arctic, Granite, Solar, Reka, Hermes 3, Phi-4, OLMo, Aya, Step, Doubao, Hunyuan, Ernie, InternLM3, Baichuan4, Spark, TeleChat, Seed, Skywork, EXAONE, HyperCLOVA X, Mercury Coder, Palmyra X5, DBRX, Falcon-3, LFM-7B, Command A/C4AI+, StableLM 2, Athene V2, Breeze 2, SEA-LION v3, Teuken 7B, EuroLLM 9B, Qwen, Mistral, Cohere, Llama, Amazon Nova)
+kvguard prices --filter nova --min-write 0.15 --max-write 1.50 --sort write --reverse --json -o prices.json # inspect 104 built-in models (Claude, GPT, Gemini, DeepSeek, Grok 4, Devstral, Magistral, Nemotron, Jamba, Yi, Bamba, Arctic, Granite, Solar, Reka, Hermes 3, Phi-4, OLMo, Aya, Step, Doubao, Hunyuan, Ernie, InternLM3, Baichuan4, Spark, TeleChat, Seed, Skywork, EXAONE, HyperCLOVA X, Mercury Coder, Palmyra X5, DBRX, Falcon-3, LFM-7B, Command A/C4AI+, StableLM 2, Athene V2, Breeze 2, SEA-LION v3, Teuken 7B, EuroLLM 9B, Jais 70B, Saba 24B, Sarvam M, Viking 33B, Qwen, Mistral, Cohere, Llama, Amazon Nova)
 kvguard prices --validate prices.json                   # validate custom --prices overrides file before running CI
 ```
 
@@ -201,7 +201,8 @@ Toggling heal mid-session rebuilds the prefix once — expected, and shown in th
 kvguard status --line                                         # kvguard 🔍 97% hit · $4.82 saved · 1 bust
 kvguard status --json                                         # live totals & recent turns JSON snapshot
 kvguard prices --sort savings --limit 10 --json               # top built-in cache savings per 1M tokens
-kvguard prices --min-savings-pct 85 --sort savings --json     # keep only >=85% cache-read discount models
+kvguard prices --sort savings-pct --limit 10 --json           # rank built-in models by percentage cache-read discount
+kvguard prices --min-savings-pct 70 --max-savings-pct 80 --json # filter models within a percentage discount band
 kvguard prices --min-input 0.20 --max-input 0.85 --sort input --json # filter models within an input price band
 kvguard prices --min-read 0.02 --max-read 0.05 --sort read --json  # filter models within a cached-read price band
 kvguard prices --filter yi --exclude lightning --json         # include or exclude patterns when auditing pricing

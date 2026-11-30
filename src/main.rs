@@ -296,14 +296,29 @@ fn print_prices(args: PricesArgs) -> Result<()> {
         |p| p.input - p.cache_read,
     )?;
 
+    if let Some(min_pct) = args.min_savings_pct
+        && (!min_pct.is_finite() || !(0.0..=100.0).contains(&min_pct))
+    {
+        anyhow::bail!("--min-savings-pct must be a finite percentage in 0..=100, got {min_pct}");
+    }
+    if let Some(max_pct) = args.max_savings_pct
+        && (!max_pct.is_finite() || !(0.0..=100.0).contains(&max_pct))
+    {
+        anyhow::bail!("--max-savings-pct must be a finite percentage in 0..=100, got {max_pct}");
+    }
+    if let (Some(lo), Some(hi)) = (args.min_savings_pct, args.max_savings_pct)
+        && lo > hi
+    {
+        anyhow::bail!("--min-savings-pct ({lo}) cannot exceed --max-savings-pct ({hi})");
+    }
     if let Some(min_pct) = args.min_savings_pct {
-        if !min_pct.is_finite() || !(0.0..=100.0).contains(&min_pct) {
-            anyhow::bail!(
-                "--min-savings-pct must be a finite percentage in 0..=100, got {min_pct}"
-            );
-        }
         entries.retain(|(_, p, _)| {
             p.input > 0.0 && ((p.input - p.cache_read) / p.input * 100.0 + 1e-9) >= min_pct
+        });
+    }
+    if let Some(max_pct) = args.max_savings_pct {
+        entries.retain(|(_, p, _)| {
+            p.input > 0.0 && ((p.input - p.cache_read) / p.input * 100.0 - 1e-9) <= max_pct
         });
     }
 
@@ -358,6 +373,19 @@ fn print_prices(args: PricesArgs) -> Result<()> {
             let sav_b = b.1.input - b.1.cache_read;
             sav_b
                 .partial_cmp(&sav_a)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.0.cmp(b.0))
+        }),
+        PricesSort::SavingsPct => entries.sort_by(|a, b| {
+            let pct_of = |p: kvguard::pricing::Price| {
+                if p.input > 0.0 {
+                    (p.input - p.cache_read) / p.input * 100.0
+                } else {
+                    0.0
+                }
+            };
+            pct_of(b.1)
+                .partial_cmp(&pct_of(a.1))
                 .unwrap_or(std::cmp::Ordering::Equal)
                 .then_with(|| a.0.cmp(b.0))
         }),

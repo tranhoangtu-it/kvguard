@@ -175,6 +175,9 @@ pub enum PricesSort {
     Write,
     Read,
     Savings,
+    /// Sort descending by cached-read percentage discount `(input - cache_read) / input * 100`.
+    #[value(name = "savings-pct")]
+    SavingsPct,
 }
 
 /// Output format for `kvguard prices`.
@@ -215,6 +218,9 @@ pub struct PricesArgs {
     /// Keep only models whose cached-read percentage savings (`(input - cache_read) / input * 100`) is at least PCT.
     #[arg(long, value_name = "PCT")]
     pub min_savings_pct: Option<f64>,
+    /// Keep only models whose cached-read percentage savings (`(input - cache_read) / input * 100`) is at most PCT.
+    #[arg(long, value_name = "PCT")]
+    pub max_savings_pct: Option<f64>,
     /// Keep only models saving at most this many USD/1M tokens (`input - cache_read`).
     #[arg(long, value_name = "USD")]
     pub max_savings: Option<f64>,
@@ -839,5 +845,20 @@ mod tests {
             panic!("expected prices");
         };
         assert_eq!(pct_args.min_savings_pct, Some(85.0));
+
+        let pct_band_cli = Cli::try_parse_from([
+            "kvguard",
+            "prices",
+            "--max-savings-pct",
+            "80",
+            "--sort",
+            "savings-pct",
+        ])
+        .expect("prices --max-savings-pct --sort savings-pct");
+        let Some(Command::Prices(pct_band_args)) = pct_band_cli.command else {
+            panic!("expected prices");
+        };
+        assert_eq!(pct_band_args.max_savings_pct, Some(80.0));
+        assert_eq!(pct_band_args.sort, PricesSort::SavingsPct);
     }
 }
