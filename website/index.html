@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>kvguard — 1-Token Prompt/KV Cache Visualizer &amp; Cost Calculator</title>
+  <meta name="description" content="Visualize exact 1-token prompt/KV cache prefix busts caused by MCP tool reordering, timestamps, or billing headers, and calculate your monthly LLM API savings." />
+  <meta property="og:title" content="kvguard — Prompt &amp; KV Cache Bust Visualizer" />
+  <meta property="og:description" content="Catch silent 1-token prompt/KV cache misses across Claude, OpenAI, Gemini, llama.cpp &amp; Ollama and auto-heal requests deterministically." />
+  <meta property="og:url" content="https://tranhoangtu-it.github.io/kvguard/" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <span class="logo">&#9889;</span>
+        <strong>kvguard</strong>
+        <span class="pill">Prompt &amp; KV Cache Proxy &middot; Cost Calculator</span>
+      </div>
+      <div class="actions">
+        <a class="btn" href="https://github.com/tranhoangtu-it/kvguard#readme" target="_blank" rel="noopener">Docs</a>
+        <a class="btn star" href="https://github.com/tranhoangtu-it/kvguard" target="_blank" rel="noopener">&#9733; Star on GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <h1>See How 1 Changed Token Destroys 100% of Your Prompt Cache</h1>
+      <p>Inspect prefix divergence between Turn N-1 and Turn N, test client-side JCS tool canonicalization, and estimate monthly USD waste across Claude, OpenAI, Gemini, DeepSeek &amp; Qwen.</p>
+    </section>
+
+    <section class="card">
+      <h2>1. 1-Token Cache Bust X-Ray Inspector</h2>
+      <div class="presets">
+        <button type="button" class="chip active" data-scene="mcpOrder">MCP Tool Key Reordering</button>
+        <button type="button" class="chip" data-scene="timestamp">Dynamic System Timestamp</button>
+        <button type="button" class="chip" data-scene="billing">Claude Code Billing Header</button>
+      </div>
+      <div class="diff-grid">
+        <div>
+          <h3>Turn N-1 Prompt Prefix</h3>
+          <textarea id="turnPrev" spellcheck="false"></textarea>
+        </div>
+        <div>
+          <h3>Turn N Prompt Prefix</h3>
+          <textarea id="turnCurr" spellcheck="false"></textarea>
+        </div>
+      </div>
+      <div class="actions row-gap">
+        <button type="button" class="btn primary" id="inspectBtn">Diff Prefix</button>
+        <button type="button" class="btn heal" id="healBtn">Simulate --heal (Canonicalize JSON/System)</button>
+      </div>
+      <div id="diffStatus" class="status-box"></div>
+      <pre id="healedPreview" class="preview-box" hidden></pre>
+    </section>
+
+    <section class="card">
+      <h2>2. Monthly Cache Waste &amp; Savings Calculator</h2>
+      <div class="calc-grid">
+        <label>Provider / Model
+          <select id="modelSelect">
+            <option value="claude-sonnet-4-5" data-in="3.00" data-read="0.30" data-write="3.75">Claude Sonnet 4.5 ($3.00 in / $0.30 read)</option>
+            <option value="claude-opus-4-1" data-in="15.00" data-read="1.50" data-write="18.75">Claude Opus 4.1 ($15.00 in / $1.50 read)</option>
+            <option value="gpt-4.1" data-in="2.00" data-read="0.50" data-write="2.00">OpenAI GPT-4.1 ($2.00 in / $0.50 read)</option>
+            <option value="gemini-2.5-pro" data-in="1.25" data-read="0.3125" data-write="1.25">Gemini 2.5 Pro ($1.25 in / $0.31 read)</option>
+            <option value="deepseek-chat" data-in="0.27" data-read="0.07" data-write="0.27">DeepSeek V3 ($0.27 in / $0.07 read)</option>
+            <option value="qwen-plus" data-in="0.40" data-read="0.10" data-write="0.40">Qwen Plus ($0.40 in / $0.10 read)</option>
+          </select>
+        </label>
+        <label>Cached Prefix Tokens / Turn
+          <input id="tokensInput" type="number" min="1000" step="5000" value="60000" />
+        </label>
+        <label>Cache Busts Prevented / Day
+          <input id="bustsInput" type="number" min="1" step="5" value="40" />
+        </label>
+        <label>Developers on Team
+          <input id="devsInput" type="number" min="1" step="1" value="5" />
+        </label>
+      </div>
+      <div class="kpi-row">
+        <div class="kpi"><span id="kpiTurnWaste">$0.00</span><small>Extra Cost / Single Bust</small></div>
+        <div class="kpi"><span id="kpiDailyWaste">$0.00</span><small>Team Daily Waste</small></div>
+        <div class="kpi ok"><span id="kpiMonthlySaved">$0.00</span><small>Monthly Savings With --heal</small></div>
+      </div>
+      <div class="code-row">
+        <code>brew tap tranhoangtu-it/tap https://github.com/tranhoangtu-it/homebrew-tap &amp;&amp; brew install kvguard</code>
+        <button type="button" class="btn sm" id="copyBrew">Copy</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer container">
+    <span>MIT OR Apache-2.0 &copy; 2026 <a href="https://github.com/tranhoangtu-it" target="_blank" rel="noopener">Tran Hoang Tu</a></span>
+    <span><a href="https://tranhoangtu-it.github.io/clawleak/">clawleak</a> &middot; <a href="https://tranhoangtu-it.github.io/twokey/">twokey</a> &middot; <a href="https://tranhoangtu-it.github.io/agentlens/">agentlens</a></span>
+  </footer>
+  <script src="app.js"></script>
+</body>
+</html>

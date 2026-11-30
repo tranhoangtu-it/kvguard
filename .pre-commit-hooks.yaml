@@ -1,0 +1,13 @@
+- id: kvguard-heal
+  name: kvguard canonicalize prompt cache fixtures
+  description: Canonicalize recorded LLM request fixtures for stable prompt/KV cache prefixes
+  entry: kvguard heal
+  language: system
+  files: \.(json|jsonl)$
+
+- id: kvguard-check
+  name: kvguard prompt cache regression gate
+  description: Fail when recorded LLM request fixtures suffer cache prefix busts
+  entry: kvguard check --fail-on-bust
+  language: system
+  files: \.(json|jsonl)$

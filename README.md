@@ -5,7 +5,10 @@
 ### Your prompt cache is silently breaking. kvguard shows you where, why, and what it costs.
 
 [![CI](https://github.com/tranhoangtu-it/kvguard/actions/workflows/ci.yml/badge.svg)](https://github.com/tranhoangtu-it/kvguard/actions/workflows/ci.yml)
+[![Live Calculator](https://img.shields.io/badge/Live_Demo-Cache_Bust_Visualizer-10B981?style=flat&logo=googlechrome&logoColor=white)](https://tranhoangtu-it.github.io/kvguard/)
 [![Release](https://img.shields.io/github/v/release/tranhoangtu-it/kvguard?color=f5a623)](https://github.com/tranhoangtu-it/kvguard/releases)
+
+**[Try the Live Prompt/KV Cache Visualizer &amp; Cost Calculator](https://tranhoangtu-it.github.io/kvguard/)** — see how a single changed key in `tools[]`, a timestamp, or a rotating billing header breaks cache reuse.
 [![npm](https://img.shields.io/npm/v/kvguard?color=cb3837&logo=npm)](https://www.npmjs.com/package/kvguard)
 [![PyPI](https://img.shields.io/pypi/v/kvguard?color=3775a9&logo=pypi&logoColor=white)](https://pypi.org/project/kvguard/)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
