@@ -381,6 +381,18 @@ fn print_prices(args: PricesArgs) -> Result<()> {
         |p| p.cache_write,
     )?;
 
+    if let (Some(lo), Some(hi)) = (args.min_cacheable, args.max_cacheable)
+        && lo > hi
+    {
+        anyhow::bail!("--min-cacheable ({lo}) cannot exceed --max-cacheable ({hi})");
+    }
+    if let Some(lo) = args.min_cacheable {
+        entries.retain(|(pattern, _, _)| min_cacheable_tokens(pattern) >= lo);
+    }
+    if let Some(hi) = args.max_cacheable {
+        entries.retain(|(pattern, _, _)| min_cacheable_tokens(pattern) <= hi);
+    }
+
     match args.sort {
         PricesSort::Table => {}
         PricesSort::Pattern => entries.sort_by(|a, b| {

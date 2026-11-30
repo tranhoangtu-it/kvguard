@@ -269,6 +269,12 @@ pub struct PricesArgs {
     /// Show only built-in table rows (ignore active `--prices` overrides when listing).
     #[arg(long, conflicts_with = "overrides_only")]
     pub builtin_only: bool,
+    /// Keep only models whose minimum cacheable prompt threshold is at least TOKENS.
+    #[arg(long, value_name = "TOKENS")]
+    pub min_cacheable: Option<u64>,
+    /// Keep only models whose minimum cacheable prompt threshold is at most TOKENS.
+    #[arg(long, value_name = "TOKENS")]
+    pub max_cacheable: Option<u64>,
     /// Output format (`markdown`, `json`, or `csv`).
     #[arg(long, value_enum, default_value_t = PricesFormat::Markdown)]
     pub format: PricesFormat,
@@ -936,5 +942,20 @@ mod tests {
             Cli::try_parse_from(["kvguard", "prices", "--overrides-only", "--builtin-only"])
                 .is_err()
         );
+
+        let cacheable_cli = Cli::try_parse_from([
+            "kvguard",
+            "prices",
+            "--min-cacheable",
+            "2048",
+            "--max-cacheable",
+            "4096",
+        ])
+        .expect("prices --min-cacheable/--max-cacheable");
+        let Some(Command::Prices(cacheable_args)) = cacheable_cli.command else {
+            panic!("expected prices");
+        };
+        assert_eq!(cacheable_args.min_cacheable, Some(2048));
+        assert_eq!(cacheable_args.max_cacheable, Some(4096));
     }
 }
