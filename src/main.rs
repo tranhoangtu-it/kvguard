@@ -287,10 +287,14 @@ fn print_prices(args: PricesArgs) -> Result<()> {
         entries.retain(|(pattern, _, _)| !pattern.to_ascii_lowercase().contains(&ex));
     }
 
-    if let Some(min_sav) = args.min_savings {
-        let bound = validate_non_neg_usd("--min-savings", min_sav)?;
-        entries.retain(|(_, price, _)| (price.input - price.cache_read) >= bound);
-    }
+    filter_usd_band(
+        &mut entries,
+        "--min-savings",
+        args.min_savings,
+        "--max-savings",
+        args.max_savings,
+        |p| p.input - p.cache_read,
+    )?;
 
     filter_usd_band(
         &mut entries,

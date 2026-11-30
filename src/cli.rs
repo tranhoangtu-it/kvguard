@@ -211,6 +211,9 @@ pub struct PricesArgs {
     /// Keep only models saving at least this many USD/1M tokens (`input - cache_read`).
     #[arg(long, value_name = "USD")]
     pub min_savings: Option<f64>,
+    /// Keep only models saving at most this many USD/1M tokens (`input - cache_read`).
+    #[arg(long, value_name = "USD")]
+    pub max_savings: Option<f64>,
     /// Keep only models whose input price is at least USD/1M tokens.
     #[arg(long, value_name = "USD")]
     pub min_input: Option<f64>,
@@ -774,5 +777,20 @@ mod tests {
         };
         assert_eq!(mi_range.min_input, Some(0.25));
         assert_eq!(mi_range.max_input, Some(1.0));
+
+        let sav_cli = Cli::try_parse_from([
+            "kvguard",
+            "prices",
+            "--min-savings",
+            "0.10",
+            "--max-savings",
+            "1.00",
+        ])
+        .expect("prices --min-savings --max-savings");
+        let Some(Command::Prices(sv_range)) = sav_cli.command else {
+            panic!("expected prices");
+        };
+        assert_eq!(sv_range.min_savings, Some(0.10));
+        assert_eq!(sv_range.max_savings, Some(1.00));
     }
 }

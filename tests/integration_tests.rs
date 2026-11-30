@@ -1476,3 +1476,59 @@ fn test_prices_min_read_and_internlm_baichuan_spark_telechat_pricing() {
         .expect("prices invalid read bounds");
     assert_ne!(bad_band.status.code(), Some(0));
 }
+
+#[test]
+fn test_prices_max_savings_and_seed_skywork_exaone_hyperclova_pricing() {
+    for (pattern, expected_input, expected_read) in [
+        ("seed-1.6", 0.40, 0.10),
+        ("skywork-o1", 1.20, 0.30),
+        ("exaone-3.5", 0.20, 0.05),
+        ("hyperclova-x", 1.50, 0.375),
+    ] {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+            .args(["prices", "--filter", pattern, "--json"])
+            .output()
+            .expect("prices wave 28 model filter");
+        assert_eq!(out.status.code(), Some(0));
+        let doc: Value = serde_json::from_slice(&out.stdout).expect("valid model json");
+        let rows = doc["models"].as_array().expect("models array");
+        assert!(
+            rows.iter().any(|r| r["pattern"] == pattern
+                && r["input"] == expected_input
+                && r["cache_read"] == expected_read),
+            "missing expected pricing for {pattern}: {doc}"
+        );
+    }
+
+    let sav_band = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args([
+            "prices",
+            "--min-savings",
+            "0.25",
+            "--max-savings",
+            "1.20",
+            "--sort",
+            "savings",
+            "--json",
+        ])
+        .output()
+        .expect("prices --min-savings --max-savings");
+    assert_eq!(sav_band.status.code(), Some(0));
+    let doc: Value = serde_json::from_slice(&sav_band.stdout).expect("valid savings band json");
+    let rows = doc["models"].as_array().expect("models array");
+    assert!(!rows.is_empty());
+    assert!(rows.iter().all(|r| {
+        let sav = r["input"].as_f64().unwrap() - r["cache_read"].as_f64().unwrap();
+        (0.25..=1.20).contains(&sav)
+    }));
+    assert!(
+        rows.iter()
+            .any(|r| r["pattern"] == "seed-1.6" || r["pattern"] == "skywork-o1")
+    );
+
+    let bad_sav = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args(["prices", "--min-savings", "2.0", "--max-savings", "0.5"])
+        .output()
+        .expect("prices invalid savings bounds");
+    assert_ne!(bad_sav.status.code(), Some(0));
+}
