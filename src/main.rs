@@ -453,6 +453,7 @@ fn print_prices(args: PricesArgs) -> Result<()> {
         entries.truncate(limit);
     }
 
+    let no_matches = entries.is_empty();
     let rendered = match fmt {
         PricesFormat::Json => {
             let rows: Vec<serde_json::Value> = entries
@@ -514,7 +515,11 @@ fn print_prices(args: PricesArgs) -> Result<()> {
             out
         }
     };
-    write_or_print(args.output.as_deref(), &rendered)
+    write_or_print(args.output.as_deref(), &rendered)?;
+    if args.require_match && no_matches {
+        anyhow::bail!("no models matched the active --prices filters");
+    }
+    Ok(())
 }
 
 /// Proxy + full-screen TUI (or line output with `--no-tui`) until the user quits.

@@ -1648,7 +1648,7 @@ fn test_prices_min_savings_pct_and_100_models_breeze_sealion_teuken_eurollm() {
     assert_eq!(all_out.status.code(), Some(0));
     let all_doc: Value = serde_json::from_slice(&all_out.stdout).expect("valid all prices json");
     let all_rows = all_doc["models"].as_array().expect("models array");
-    assert_eq!(all_rows.len(), 128);
+    assert_eq!(all_rows.len(), 132);
 
     for (pattern, expected_in, expected_read) in [
         ("breeze-2", 0.09_f64, 0.0225_f64),
@@ -1790,7 +1790,7 @@ fn test_prices_breakeven_sort_and_gemma_qwq_cogito_marin_pricing() {
     assert_eq!(sorted.status.code(), Some(0));
     let sorted_doc: Value = serde_json::from_slice(&sorted.stdout).expect("valid breakeven json");
     let sorted_rows = sorted_doc["models"].as_array().expect("models array");
-    assert_eq!(sorted_rows.len(), 128);
+    assert_eq!(sorted_rows.len(), 132);
     let bes: Vec<f64> = sorted_rows
         .iter()
         .map(|r| {
@@ -1815,7 +1815,7 @@ fn test_prices_breakeven_sort_and_gemma_qwq_cogito_marin_pricing() {
     assert_eq!(zero_only.status.code(), Some(0));
     let zero_doc: Value = serde_json::from_slice(&zero_only.stdout).expect("valid zero-be json");
     let zero_rows = zero_doc["models"].as_array().expect("models array");
-    assert!(zero_rows.len() < 128);
+    assert!(zero_rows.len() < 132);
     assert!(
         zero_rows
             .iter()
@@ -1931,7 +1931,7 @@ fn test_prices_no_write_surcharge_and_kanana_sarashina_plamo_rakuten_pricing() {
     let doc: Value = serde_json::from_slice(&out.stdout).expect("valid no-write-surcharge json");
     let rows = doc["models"].as_array().expect("models array");
     assert!(!rows.is_empty());
-    assert!(rows.len() < 128);
+    assert!(rows.len() < 132);
     assert!(
         rows.iter()
             .all(|r| r["cache_write"].as_f64().unwrap() <= r["input"].as_f64().unwrap() + 1e-12)
@@ -2034,7 +2034,7 @@ fn test_prices_builtin_only_and_seal_tigerbot_aquila_bluelm_pricing() {
     assert_eq!(out.status.code(), Some(0));
     let doc: Value = serde_json::from_slice(&out.stdout).expect("valid builtin-only json");
     let rows = doc["models"].as_array().expect("models array");
-    assert_eq!(rows.len(), 128);
+    assert_eq!(rows.len(), 132);
     assert!(rows.iter().all(|r| r["override"] == false));
     assert!(rows.iter().all(|r| r["pattern"] != "my-w37-override"));
 
@@ -2104,4 +2104,33 @@ fn test_prices_cacheable_bounds_and_minicpm_yuan_mengzi_orion_pricing() {
         .output()
         .expect("invalid cacheable range");
     assert_ne!(bad.status.code(), Some(0));
+
+    // Wave 39: 4 new models in catalog + --require-match gate
+    let new_models = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args([
+            "prices",
+            "--filter",
+            "molmo-72b",
+            "--require-match",
+            "--json",
+        ])
+        .output()
+        .expect("molmo-72b require-match run");
+    assert_eq!(new_models.status.code(), Some(0));
+    let new_doc: Value = serde_json::from_slice(&new_models.stdout).expect("valid molmo json");
+    let new_rows = new_doc["models"].as_array().expect("models array");
+    assert_eq!(new_rows.len(), 1);
+    assert_eq!(new_rows[0]["pattern"], "molmo-72b");
+
+    let empty_req = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args([
+            "prices",
+            "--filter",
+            "zzzz-no-such-model",
+            "--require-match",
+            "--json",
+        ])
+        .output()
+        .expect("empty require-match run");
+    assert_ne!(empty_req.status.code(), Some(0));
 }

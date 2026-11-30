@@ -275,6 +275,9 @@ pub struct PricesArgs {
     /// Keep only models whose minimum cacheable prompt threshold is at most TOKENS.
     #[arg(long, value_name = "TOKENS")]
     pub max_cacheable: Option<u64>,
+    /// Exit with non-zero status when zero models match the active filters.
+    #[arg(long)]
+    pub require_match: bool,
     /// Output format (`markdown`, `json`, or `csv`).
     #[arg(long, value_enum, default_value_t = PricesFormat::Markdown)]
     pub format: PricesFormat,
