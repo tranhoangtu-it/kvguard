@@ -321,12 +321,25 @@ fn print_prices(args: PricesArgs) -> Result<()> {
             p.input > 0.0 && ((p.input - p.cache_read) / p.input * 100.0 - 1e-9) <= max_pct
         });
     }
+    if let Some(min_be) = args.min_breakeven_reads
+        && (!min_be.is_finite() || min_be < 0.0)
+    {
+        anyhow::bail!("--min-breakeven-reads must be a finite non-negative number, got {min_be}");
+    }
+    if let Some(max_be) = args.max_breakeven_reads
+        && (!max_be.is_finite() || max_be < 0.0)
+    {
+        anyhow::bail!("--max-breakeven-reads must be a finite non-negative number, got {max_be}");
+    }
+    if let (Some(lo), Some(hi)) = (args.min_breakeven_reads, args.max_breakeven_reads)
+        && lo > hi
+    {
+        anyhow::bail!("--min-breakeven-reads ({lo}) cannot exceed --max-breakeven-reads ({hi})");
+    }
+    if let Some(min_be) = args.min_breakeven_reads {
+        entries.retain(|(_, p, _)| (breakeven_reads(*p) + 1e-9) >= min_be);
+    }
     if let Some(max_be) = args.max_breakeven_reads {
-        if !max_be.is_finite() || max_be < 0.0 {
-            anyhow::bail!(
-                "--max-breakeven-reads must be a finite non-negative number, got {max_be}"
-            );
-        }
         entries.retain(|(_, p, _)| {
             let be = breakeven_reads(*p);
             be.is_finite() && (be - 1e-9) <= max_be

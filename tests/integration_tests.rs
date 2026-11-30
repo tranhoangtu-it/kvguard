@@ -1648,7 +1648,7 @@ fn test_prices_min_savings_pct_and_100_models_breeze_sealion_teuken_eurollm() {
     assert_eq!(all_out.status.code(), Some(0));
     let all_doc: Value = serde_json::from_slice(&all_out.stdout).expect("valid all prices json");
     let all_rows = all_doc["models"].as_array().expect("models array");
-    assert_eq!(all_rows.len(), 108);
+    assert_eq!(all_rows.len(), 112);
 
     for (pattern, expected_in, expected_read) in [
         ("breeze-2", 0.09_f64, 0.0225_f64),
@@ -1790,7 +1790,7 @@ fn test_prices_breakeven_sort_and_gemma_qwq_cogito_marin_pricing() {
     assert_eq!(sorted.status.code(), Some(0));
     let sorted_doc: Value = serde_json::from_slice(&sorted.stdout).expect("valid breakeven json");
     let sorted_rows = sorted_doc["models"].as_array().expect("models array");
-    assert_eq!(sorted_rows.len(), 108);
+    assert_eq!(sorted_rows.len(), 112);
     let bes: Vec<f64> = sorted_rows
         .iter()
         .map(|r| {
@@ -1815,7 +1815,7 @@ fn test_prices_breakeven_sort_and_gemma_qwq_cogito_marin_pricing() {
     assert_eq!(zero_only.status.code(), Some(0));
     let zero_doc: Value = serde_json::from_slice(&zero_only.stdout).expect("valid zero-be json");
     let zero_rows = zero_doc["models"].as_array().expect("models array");
-    assert!(zero_rows.len() < 108);
+    assert!(zero_rows.len() < 112);
     assert!(
         zero_rows
             .iter()
@@ -1827,6 +1827,75 @@ fn test_prices_breakeven_sort_and_gemma_qwq_cogito_marin_pricing() {
             .args(["prices", "--max-breakeven-reads", bad_arg])
             .output()
             .expect("prices invalid --max-breakeven-reads");
+        assert_ne!(bad.status.code(), Some(0));
+    }
+}
+
+#[test]
+fn test_prices_min_breakeven_band_and_smollm2_pleias_apertus_latam_pricing() {
+    for (pattern, expected_in, expected_read) in [
+        ("smollm2-1.7b", 0.05_f64, 0.0125_f64),
+        ("pleias-3b", 0.08_f64, 0.02_f64),
+        ("apertus-70b", 0.65_f64, 0.1625_f64),
+        ("latam-gpt", 0.35_f64, 0.0875_f64),
+    ] {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+            .args(["prices", "--filter", pattern, "--json"])
+            .output()
+            .expect("prices wave 34 model filter");
+        assert_eq!(out.status.code(), Some(0));
+        let doc: Value = serde_json::from_slice(&out.stdout).expect("valid wave 34 json");
+        let rows = doc["models"].as_array().expect("models array");
+        let row = rows
+            .iter()
+            .find(|r| r["pattern"] == pattern)
+            .unwrap_or_else(|| panic!("missing pattern {pattern}"));
+        assert!((row["input"].as_f64().unwrap() - expected_in).abs() < 1e-9);
+        assert!((row["cache_read"].as_f64().unwrap() - expected_read).abs() < 1e-9);
+    }
+
+    let band = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args([
+            "prices",
+            "--min-breakeven-reads",
+            "0.2",
+            "--max-breakeven-reads",
+            "0.4",
+            "--sort",
+            "breakeven",
+            "--json",
+        ])
+        .output()
+        .expect("prices min/max breakeven band");
+    assert_eq!(band.status.code(), Some(0));
+    let doc: Value = serde_json::from_slice(&band.stdout).expect("valid be band json");
+    let rows = doc["models"].as_array().expect("models array");
+    assert!(!rows.is_empty());
+    assert!(rows.iter().all(|r| {
+        let inp = r["input"].as_f64().unwrap();
+        let cw = r["cache_write"].as_f64().unwrap();
+        let cr = r["cache_read"].as_f64().unwrap();
+        cw > inp && inp > cr && ((cw - inp) / (inp - cr)) >= 0.2 - 1e-9
+    }));
+    assert!(rows.iter().any(|r| r["pattern"] == "opus-4-1"));
+
+    let inverted = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args([
+            "prices",
+            "--min-breakeven-reads",
+            "0.8",
+            "--max-breakeven-reads",
+            "0.2",
+        ])
+        .output()
+        .expect("prices inverted breakeven bounds");
+    assert_ne!(inverted.status.code(), Some(0));
+
+    for bad_arg in ["-1", "NaN"] {
+        let bad = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+            .args(["prices", "--min-breakeven-reads", bad_arg])
+            .output()
+            .expect("prices invalid --min-breakeven-reads");
         assert_ne!(bad.status.code(), Some(0));
     }
 }

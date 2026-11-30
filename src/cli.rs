@@ -224,6 +224,9 @@ pub struct PricesArgs {
     /// Keep only models whose cached-read percentage savings (`(input - cache_read) / input * 100`) is at most PCT.
     #[arg(long, value_name = "PCT")]
     pub max_savings_pct: Option<f64>,
+    /// Keep only models whose cached-read break-even threshold is at least READS cached reads.
+    #[arg(long, value_name = "READS")]
+    pub min_breakeven_reads: Option<f64>,
     /// Keep only models whose cached-read break-even threshold is at most READS cached reads.
     #[arg(long, value_name = "READS")]
     pub max_breakeven_reads: Option<f64>,
@@ -870,15 +873,18 @@ mod tests {
         let be_cli = Cli::try_parse_from([
             "kvguard",
             "prices",
+            "--min-breakeven-reads",
+            "0.1",
             "--max-breakeven-reads",
             "0.5",
             "--sort",
             "breakeven",
         ])
-        .expect("prices --max-breakeven-reads --sort breakeven");
+        .expect("prices --min-breakeven-reads --max-breakeven-reads --sort breakeven");
         let Some(Command::Prices(be_args)) = be_cli.command else {
             panic!("expected prices");
         };
+        assert_eq!(be_args.min_breakeven_reads, Some(0.1));
         assert_eq!(be_args.max_breakeven_reads, Some(0.5));
         assert_eq!(be_args.sort, PricesSort::Breakeven);
     }
