@@ -290,6 +290,10 @@ cargo run --release --example proxy_overhead       # latency benchmark
 
 CI runs formatting, clippy, tests on Linux/macOS/Windows, an MSRV (1.88) check and a smoke test of the GitHub Action on every pull request. Tagging `v*` builds and attests binaries for five targets; with a trusted publisher configured on npm / PyPI and the repository variables `PUBLISH_NPM` / `PUBLISH_PYPI` set to `true`, the same tag also publishes the launchers — no tokens involved.
 
+## Related
+
+- **[`clawleak`](https://github.com/tranhoangtu-it/clawleak)** — Find, losslessly redact, and block plaintext secrets leaked into Claude Code, Cursor, Codex, Gemini CLI, Aider & MCP local files (`npx clawleak` · 0 deps · 100% offline).
+
 ## License
 
 Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
