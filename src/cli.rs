@@ -178,6 +178,9 @@ pub enum PricesSort {
     /// Sort descending by cached-read percentage discount `(input - cache_read) / input * 100`.
     #[value(name = "savings-pct")]
     SavingsPct,
+    /// Sort ascending by cached-read break-even threshold `(cache_write - input) / (input - cache_read)`.
+    #[value(name = "breakeven")]
+    Breakeven,
 }
 
 /// Output format for `kvguard prices`.
@@ -221,6 +224,9 @@ pub struct PricesArgs {
     /// Keep only models whose cached-read percentage savings (`(input - cache_read) / input * 100`) is at most PCT.
     #[arg(long, value_name = "PCT")]
     pub max_savings_pct: Option<f64>,
+    /// Keep only models whose cached-read break-even threshold is at most READS cached reads.
+    #[arg(long, value_name = "READS")]
+    pub max_breakeven_reads: Option<f64>,
     /// Keep only models saving at most this many USD/1M tokens (`input - cache_read`).
     #[arg(long, value_name = "USD")]
     pub max_savings: Option<f64>,
@@ -860,5 +866,20 @@ mod tests {
         };
         assert_eq!(pct_band_args.max_savings_pct, Some(80.0));
         assert_eq!(pct_band_args.sort, PricesSort::SavingsPct);
+
+        let be_cli = Cli::try_parse_from([
+            "kvguard",
+            "prices",
+            "--max-breakeven-reads",
+            "0.5",
+            "--sort",
+            "breakeven",
+        ])
+        .expect("prices --max-breakeven-reads --sort breakeven");
+        let Some(Command::Prices(be_args)) = be_cli.command else {
+            panic!("expected prices");
+        };
+        assert_eq!(be_args.max_breakeven_reads, Some(0.5));
+        assert_eq!(be_args.sort, PricesSort::Breakeven);
     }
 }

@@ -321,6 +321,17 @@ fn print_prices(args: PricesArgs) -> Result<()> {
             p.input > 0.0 && ((p.input - p.cache_read) / p.input * 100.0 - 1e-9) <= max_pct
         });
     }
+    if let Some(max_be) = args.max_breakeven_reads {
+        if !max_be.is_finite() || max_be < 0.0 {
+            anyhow::bail!(
+                "--max-breakeven-reads must be a finite non-negative number, got {max_be}"
+            );
+        }
+        entries.retain(|(_, p, _)| {
+            let be = breakeven_reads(*p);
+            be.is_finite() && (be - 1e-9) <= max_be
+        });
+    }
 
     filter_usd_band(
         &mut entries,
@@ -386,6 +397,12 @@ fn print_prices(args: PricesArgs) -> Result<()> {
             };
             pct_of(b.1)
                 .partial_cmp(&pct_of(a.1))
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.0.cmp(b.0))
+        }),
+        PricesSort::Breakeven => entries.sort_by(|a, b| {
+            breakeven_reads(a.1)
+                .partial_cmp(&breakeven_reads(b.1))
                 .unwrap_or(std::cmp::Ordering::Equal)
                 .then_with(|| a.0.cmp(b.0))
         }),
@@ -492,6 +509,16 @@ async fn standalone(args: &ProxyArgs) -> Result<()> {
     wrapper::remove_attach_file();
     eprint!("{}", wrapper::render_summary(&monitor.snapshot()));
     result
+}
+
+fn breakeven_reads(p: kvguard::pricing::Price) -> f64 {
+    if p.cache_write <= p.input {
+        0.0
+    } else if p.input > p.cache_read {
+        (p.cache_write - p.input) / (p.input - p.cache_read)
+    } else {
+        f64::INFINITY
+    }
 }
 
 fn write_or_print(output: Option<&std::path::Path>, rendered: &str) -> Result<()> {
