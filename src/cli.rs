@@ -257,6 +257,9 @@ pub struct PricesArgs {
     /// Reverse the sort order of matching models.
     #[arg(long, short = 'r')]
     pub reverse: bool,
+    /// Keep only models with zero cache-write surcharge (`cache_write <= input`).
+    #[arg(long)]
+    pub no_write_surcharge: bool,
     /// Show only entries loaded from `--prices` overrides (skip built-in table rows).
     #[arg(long)]
     pub overrides_only: bool,
@@ -887,5 +890,13 @@ mod tests {
         assert_eq!(be_args.min_breakeven_reads, Some(0.1));
         assert_eq!(be_args.max_breakeven_reads, Some(0.5));
         assert_eq!(be_args.sort, PricesSort::Breakeven);
+        assert!(!be_args.no_write_surcharge);
+
+        let no_wr_cli = Cli::try_parse_from(["kvguard", "prices", "--no-write-surcharge"])
+            .expect("prices --no-write-surcharge");
+        let Some(Command::Prices(no_wr_args)) = no_wr_cli.command else {
+            panic!("expected prices");
+        };
+        assert!(no_wr_args.no_write_surcharge);
     }
 }

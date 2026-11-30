@@ -346,6 +346,10 @@ fn print_prices(args: PricesArgs) -> Result<()> {
         });
     }
 
+    if args.no_write_surcharge {
+        entries.retain(|(_, p, _)| p.cache_write <= p.input + 1e-12);
+    }
+
     filter_usd_band(
         &mut entries,
         "--min-input",
