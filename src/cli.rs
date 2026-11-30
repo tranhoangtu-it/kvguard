@@ -236,6 +236,9 @@ pub struct PricesArgs {
     /// Show at most N models after filtering and sorting.
     #[arg(long, value_name = "N")]
     pub limit: Option<usize>,
+    /// Reverse the sort order of matching models.
+    #[arg(long, short = 'r')]
+    pub reverse: bool,
     /// Show only entries loaded from `--prices` overrides (skip built-in table rows).
     #[arg(long)]
     pub overrides_only: bool,
@@ -817,5 +820,14 @@ mod tests {
         assert_eq!(wr_args.min_write, Some(0.20));
         assert_eq!(wr_args.max_write, Some(1.50));
         assert_eq!(wr_args.sort, PricesSort::Write);
+        assert!(!wr_args.reverse);
+
+        let rev_cli = Cli::try_parse_from(["kvguard", "prices", "--sort", "input", "--reverse"])
+            .expect("prices --reverse");
+        let Some(Command::Prices(rev_args)) = rev_cli.command else {
+            panic!("expected prices");
+        };
+        assert_eq!(rev_args.sort, PricesSort::Input);
+        assert!(rev_args.reverse);
     }
 }

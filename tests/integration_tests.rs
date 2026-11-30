@@ -1593,3 +1593,48 @@ fn test_prices_write_band_sort_and_mercury_palmyra_dbrx_falcon_pricing() {
         .expect("prices invalid write bounds");
     assert_ne!(bad_write.status.code(), Some(0));
 }
+
+#[test]
+fn test_prices_reverse_sort_and_lfm_c4ai_stablelm_athene_pricing() {
+    for (pattern, expected_in, expected_read) in [
+        ("lfm-7b", 0.10_f64, 0.025_f64),
+        ("c4ai-plus", 0.80_f64, 0.20_f64),
+        ("stablelm-2", 0.12_f64, 0.03_f64),
+        ("athene-v2", 0.35_f64, 0.0875_f64),
+    ] {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+            .args(["prices", "--filter", pattern, "--json"])
+            .output()
+            .expect("prices wave 30 model filter");
+        assert_eq!(out.status.code(), Some(0));
+        let doc: Value = serde_json::from_slice(&out.stdout).expect("valid pricing json");
+        let rows = doc["models"].as_array().expect("models array");
+        let row = rows
+            .iter()
+            .find(|r| r["pattern"] == pattern)
+            .unwrap_or_else(|| panic!("missing pattern {pattern}"));
+        assert!((row["input"].as_f64().unwrap() - expected_in).abs() < 1e-9);
+        assert!((row["cache_read"].as_f64().unwrap() - expected_read).abs() < 1e-9);
+    }
+
+    let rev_out = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args([
+            "prices",
+            "--sort",
+            "input",
+            "--reverse",
+            "--limit",
+            "5",
+            "--json",
+        ])
+        .output()
+        .expect("prices --sort input --reverse --limit 5");
+    assert_eq!(rev_out.status.code(), Some(0));
+    let rev_doc: Value =
+        serde_json::from_slice(&rev_out.stdout).expect("valid reverse prices json");
+    let rows = rev_doc["models"].as_array().expect("models array");
+    assert_eq!(rows.len(), 5);
+    let inputs: Vec<f64> = rows.iter().map(|r| r["input"].as_f64().unwrap()).collect();
+    assert!(inputs.windows(2).all(|pair| pair[0] >= pair[1] - 1e-12));
+    assert!(inputs[0] >= 15.0);
+}

@@ -155,7 +155,7 @@ kvguard diff turn1.json turn2.json --format sarif -o diff.sarif
 kvguard diff turn1.json turn2.json --format junit -o diff.xml
 kvguard heal turn2.json --check -o turn2.healed.json     # canonicalize tools/schemas/headers offline (exit 1 if changes needed)
 kvguard heal turn2.json --in-place                       # rewrite standalone request JSON in place only when changes are needed
-kvguard prices --filter nova --min-write 0.15 --max-write 1.50 --sort write --json -o prices.json # inspect cache pricing (Claude, GPT, Gemini, DeepSeek, Grok 4, Devstral, Magistral, Nemotron, Jamba, Yi, Bamba, Arctic, Granite, Solar, Reka, Hermes 3, Phi-4, OLMo, Aya, Step, Doubao, Hunyuan, Ernie, InternLM3, Baichuan4, Spark, TeleChat, Seed, Skywork, EXAONE, HyperCLOVA X, Mercury Coder, Palmyra X5, DBRX, Falcon-3, Qwen, Mistral, Cohere, Llama, Amazon Nova)
+kvguard prices --filter nova --min-write 0.15 --max-write 1.50 --sort write --reverse --json -o prices.json # inspect cache pricing (Claude, GPT, Gemini, DeepSeek, Grok 4, Devstral, Magistral, Nemotron, Jamba, Yi, Bamba, Arctic, Granite, Solar, Reka, Hermes 3, Phi-4, OLMo, Aya, Step, Doubao, Hunyuan, Ernie, InternLM3, Baichuan4, Spark, TeleChat, Seed, Skywork, EXAONE, HyperCLOVA X, Mercury Coder, Palmyra X5, DBRX, Falcon-3, LFM-7B, Command A/C4AI+, StableLM 2, Athene V2, Qwen, Mistral, Cohere, Llama, Amazon Nova)
 kvguard prices --validate prices.json                   # validate custom --prices overrides file before running CI
 ```
 

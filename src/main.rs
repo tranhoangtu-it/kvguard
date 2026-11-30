@@ -352,6 +352,10 @@ fn print_prices(args: PricesArgs) -> Result<()> {
         }),
     }
 
+    if args.reverse {
+        entries.reverse();
+    }
+
     if let Some(limit) = args.limit {
         if limit == 0 {
             anyhow::bail!("--limit must be at least 1, got 0");
