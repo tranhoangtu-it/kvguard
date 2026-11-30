@@ -1648,7 +1648,7 @@ fn test_prices_min_savings_pct_and_100_models_breeze_sealion_teuken_eurollm() {
     assert_eq!(all_out.status.code(), Some(0));
     let all_doc: Value = serde_json::from_slice(&all_out.stdout).expect("valid all prices json");
     let all_rows = all_doc["models"].as_array().expect("models array");
-    assert_eq!(all_rows.len(), 116);
+    assert_eq!(all_rows.len(), 120);
 
     for (pattern, expected_in, expected_read) in [
         ("breeze-2", 0.09_f64, 0.0225_f64),
@@ -1790,7 +1790,7 @@ fn test_prices_breakeven_sort_and_gemma_qwq_cogito_marin_pricing() {
     assert_eq!(sorted.status.code(), Some(0));
     let sorted_doc: Value = serde_json::from_slice(&sorted.stdout).expect("valid breakeven json");
     let sorted_rows = sorted_doc["models"].as_array().expect("models array");
-    assert_eq!(sorted_rows.len(), 116);
+    assert_eq!(sorted_rows.len(), 120);
     let bes: Vec<f64> = sorted_rows
         .iter()
         .map(|r| {
@@ -1815,7 +1815,7 @@ fn test_prices_breakeven_sort_and_gemma_qwq_cogito_marin_pricing() {
     assert_eq!(zero_only.status.code(), Some(0));
     let zero_doc: Value = serde_json::from_slice(&zero_only.stdout).expect("valid zero-be json");
     let zero_rows = zero_doc["models"].as_array().expect("models array");
-    assert!(zero_rows.len() < 116);
+    assert!(zero_rows.len() < 120);
     assert!(
         zero_rows
             .iter()
@@ -1931,7 +1931,7 @@ fn test_prices_no_write_surcharge_and_kanana_sarashina_plamo_rakuten_pricing() {
     let doc: Value = serde_json::from_slice(&out.stdout).expect("valid no-write-surcharge json");
     let rows = doc["models"].as_array().expect("models array");
     assert!(!rows.is_empty());
-    assert!(rows.len() < 116);
+    assert!(rows.len() < 120);
     assert!(
         rows.iter()
             .all(|r| r["cache_write"].as_f64().unwrap() <= r["input"].as_f64().unwrap() + 1e-12)
@@ -1941,4 +1941,49 @@ fn test_prices_no_write_surcharge_and_kanana_sarashina_plamo_rakuten_pricing() {
         rows.iter()
             .all(|r| !r["pattern"].as_str().unwrap().contains("opus"))
     );
+}
+
+#[test]
+fn test_prices_only_write_surcharge_and_swallow_tsuzumi_bielik_ayavision_pricing() {
+    for (pattern, expected_in, expected_read) in [
+        ("swallow-70b", 0.55_f64, 0.1375_f64),
+        ("tsuzumi-7b", 0.14_f64, 0.035_f64),
+        ("bielik-11b", 0.16_f64, 0.04_f64),
+        ("aya-vision-32b", 0.45_f64, 0.1125_f64),
+    ] {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+            .args(["prices", "--filter", pattern, "--json"])
+            .output()
+            .expect("prices wave 36 model filter");
+        assert_eq!(out.status.code(), Some(0));
+        let doc: Value = serde_json::from_slice(&out.stdout).expect("valid wave 36 json");
+        let rows = doc["models"].as_array().expect("models array");
+        let row = rows
+            .iter()
+            .find(|r| r["pattern"] == pattern)
+            .unwrap_or_else(|| panic!("missing pattern {pattern}"));
+        assert!((row["input"].as_f64().unwrap() - expected_in).abs() < 1e-9);
+        assert!((row["cache_read"].as_f64().unwrap() - expected_read).abs() < 1e-9);
+    }
+
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args(["prices", "--only-write-surcharge", "--json"])
+        .output()
+        .expect("prices --only-write-surcharge");
+    assert_eq!(out.status.code(), Some(0));
+    let doc: Value = serde_json::from_slice(&out.stdout).expect("valid only-write-surcharge json");
+    let rows = doc["models"].as_array().expect("models array");
+    assert_eq!(rows.len(), 10);
+    assert!(
+        rows.iter()
+            .all(|r| r["cache_write"].as_f64().unwrap() > r["input"].as_f64().unwrap() + 1e-12)
+    );
+    assert!(rows.iter().any(|r| r["pattern"] == "opus"));
+    assert!(rows.iter().all(|r| r["pattern"] != "swallow-70b"));
+
+    let conflict = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args(["prices", "--no-write-surcharge", "--only-write-surcharge"])
+        .output()
+        .expect("conflicting write surcharge flags");
+    assert_ne!(conflict.status.code(), Some(0));
 }

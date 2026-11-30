@@ -260,6 +260,9 @@ pub struct PricesArgs {
     /// Keep only models with zero cache-write surcharge (`cache_write <= input`).
     #[arg(long)]
     pub no_write_surcharge: bool,
+    /// Keep only models that charge a cache-write surcharge (`cache_write > input`).
+    #[arg(long, conflicts_with = "no_write_surcharge")]
+    pub only_write_surcharge: bool,
     /// Show only entries loaded from `--prices` overrides (skip built-in table rows).
     #[arg(long)]
     pub overrides_only: bool,
@@ -898,5 +901,24 @@ mod tests {
             panic!("expected prices");
         };
         assert!(no_wr_args.no_write_surcharge);
+        assert!(!no_wr_args.only_write_surcharge);
+
+        let only_wr_cli = Cli::try_parse_from(["kvguard", "prices", "--only-write-surcharge"])
+            .expect("prices --only-write-surcharge");
+        let Some(Command::Prices(only_wr_args)) = only_wr_cli.command else {
+            panic!("expected prices");
+        };
+        assert!(only_wr_args.only_write_surcharge);
+        assert!(!only_wr_args.no_write_surcharge);
+
+        assert!(
+            Cli::try_parse_from([
+                "kvguard",
+                "prices",
+                "--no-write-surcharge",
+                "--only-write-surcharge",
+            ])
+            .is_err()
+        );
     }
 }
