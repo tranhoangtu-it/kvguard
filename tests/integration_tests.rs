@@ -1532,3 +1532,64 @@ fn test_prices_max_savings_and_seed_skywork_exaone_hyperclova_pricing() {
         .expect("prices invalid savings bounds");
     assert_ne!(bad_sav.status.code(), Some(0));
 }
+
+#[test]
+fn test_prices_write_band_sort_and_mercury_palmyra_dbrx_falcon_pricing() {
+    for (pattern, expected_in, expected_read) in [
+        ("mercury-coder", 0.25_f64, 0.0625_f64),
+        ("palmyra-x5", 0.60_f64, 0.15_f64),
+        ("dbrx-instruct", 0.75_f64, 0.1875_f64),
+        ("falcon-3", 0.15_f64, 0.0375_f64),
+    ] {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+            .args(["prices", "--filter", pattern, "--json"])
+            .output()
+            .expect("prices filter new model");
+        assert_eq!(out.status.code(), Some(0));
+        let doc: Value = serde_json::from_slice(&out.stdout).expect("valid pricing json");
+        let rows = doc["models"].as_array().expect("models array");
+        let row = rows
+            .iter()
+            .find(|r| r["pattern"] == pattern)
+            .unwrap_or_else(|| panic!("missing pattern {pattern}"));
+        assert!((row["input"].as_f64().unwrap() - expected_in).abs() < 1e-9);
+        assert!((row["cache_read"].as_f64().unwrap() - expected_read).abs() < 1e-9);
+    }
+
+    let write_band = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args([
+            "prices",
+            "--min-write",
+            "0.20",
+            "--max-write",
+            "0.80",
+            "--sort",
+            "write",
+            "--json",
+        ])
+        .output()
+        .expect("prices --min-write --max-write --sort write");
+    assert_eq!(write_band.status.code(), Some(0));
+    let doc: Value = serde_json::from_slice(&write_band.stdout).expect("valid write band json");
+    let rows = doc["models"].as_array().expect("models array");
+    assert!(!rows.is_empty());
+    assert!(rows.iter().all(|r| {
+        let w = r["cache_write"].as_f64().unwrap();
+        (0.20..=0.80).contains(&w)
+    }));
+    let writes: Vec<f64> = rows
+        .iter()
+        .map(|r| r["cache_write"].as_f64().unwrap())
+        .collect();
+    assert!(writes.windows(2).all(|pair| pair[0] <= pair[1] + 1e-12));
+    assert!(
+        rows.iter()
+            .any(|r| r["pattern"] == "mercury-coder" || r["pattern"] == "palmyra-x5")
+    );
+
+    let bad_write = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args(["prices", "--min-write", "1.5", "--max-write", "0.2"])
+        .output()
+        .expect("prices invalid write bounds");
+    assert_ne!(bad_write.status.code(), Some(0));
+}

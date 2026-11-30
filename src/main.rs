@@ -313,6 +313,15 @@ fn print_prices(args: PricesArgs) -> Result<()> {
         |p| p.cache_read,
     )?;
 
+    filter_usd_band(
+        &mut entries,
+        "--min-write",
+        args.min_write,
+        "--max-write",
+        args.max_write,
+        |p| p.cache_write,
+    )?;
+
     match args.sort {
         PricesSort::Table => {}
         PricesSort::Pattern => entries.sort_by(|a, b| {
@@ -320,18 +329,19 @@ fn print_prices(args: PricesArgs) -> Result<()> {
                 .cmp(&b.0.to_ascii_lowercase())
                 .then_with(|| a.0.cmp(b.0))
         }),
-        PricesSort::Input => entries.sort_by(|a, b| {
-            a.1.input
-                .partial_cmp(&b.1.input)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| a.0.cmp(b.0))
-        }),
-        PricesSort::Read => entries.sort_by(|a, b| {
-            a.1.cache_read
-                .partial_cmp(&b.1.cache_read)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| a.0.cmp(b.0))
-        }),
+        PricesSort::Input | PricesSort::Write | PricesSort::Read => {
+            entries.sort_by(|a, b| {
+                let (ka, kb) = match args.sort {
+                    PricesSort::Input => (a.1.input, b.1.input),
+                    PricesSort::Write => (a.1.cache_write, b.1.cache_write),
+                    PricesSort::Read => (a.1.cache_read, b.1.cache_read),
+                    _ => unreachable!(),
+                };
+                ka.partial_cmp(&kb)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then_with(|| a.0.cmp(b.0))
+            });
+        }
         PricesSort::Savings => entries.sort_by(|a, b| {
             let sav_a = a.1.input - a.1.cache_read;
             let sav_b = b.1.input - b.1.cache_read;

@@ -172,6 +172,7 @@ pub enum PricesSort {
     Table,
     Pattern,
     Input,
+    Write,
     Read,
     Savings,
 }
@@ -226,6 +227,12 @@ pub struct PricesArgs {
     /// Keep only models whose cached read price is at most USD/1M tokens.
     #[arg(long, value_name = "USD")]
     pub max_read: Option<f64>,
+    /// Keep only models whose cache write price is at least USD/1M tokens.
+    #[arg(long, value_name = "USD")]
+    pub min_write: Option<f64>,
+    /// Keep only models whose cache write price is at most USD/1M tokens.
+    #[arg(long, value_name = "USD")]
+    pub max_write: Option<f64>,
     /// Show at most N models after filtering and sorting.
     #[arg(long, value_name = "N")]
     pub limit: Option<usize>,
@@ -792,5 +799,23 @@ mod tests {
         };
         assert_eq!(sv_range.min_savings, Some(0.10));
         assert_eq!(sv_range.max_savings, Some(1.00));
+
+        let wr_cli = Cli::try_parse_from([
+            "kvguard",
+            "prices",
+            "--min-write",
+            "0.20",
+            "--max-write",
+            "1.50",
+            "--sort",
+            "write",
+        ])
+        .expect("prices --min-write --max-write --sort write");
+        let Some(Command::Prices(wr_args)) = wr_cli.command else {
+            panic!("expected prices");
+        };
+        assert_eq!(wr_args.min_write, Some(0.20));
+        assert_eq!(wr_args.max_write, Some(1.50));
+        assert_eq!(wr_args.sort, PricesSort::Write);
     }
 }
