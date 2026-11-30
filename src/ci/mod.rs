@@ -55,6 +55,8 @@ pub struct CheckOptions {
     pub exclude_branch: Option<String>,
     /// Sort per-row output (`turn`, `waste`, or `reuse`).
     pub sort: CheckSort,
+    /// Cap per-row Markdown/JSON tables to the first N ordered rows while preserving overall totals.
+    pub limit: Option<usize>,
     /// Only include busted turns in per-row Markdown/JSON tables while preserving totals.
     pub only_busts: bool,
     /// Omit per-row tables/diffs in Markdown and JSON output, keeping overall KPIs and verdict.
@@ -164,6 +166,9 @@ struct Input {
 
 /// Run the check over all inputs, in order.
 pub fn run_check(opts: &CheckOptions) -> Result<CheckReport> {
+    if opts.limit == Some(0) {
+        bail!("--limit must be at least 1");
+    }
     let mut inputs = load_inputs(&opts.inputs, opts.api)?;
     if let Some(pattern) = opts
         .model
@@ -739,6 +744,9 @@ fn ordered_rows<'a>(report: &'a CheckReport, opts: &CheckOptions) -> Vec<&'a Che
                 .unwrap_or(std::cmp::Ordering::Equal)
                 .then_with(|| a.index.cmp(&b.index))
         }),
+    }
+    if let Some(limit) = opts.limit {
+        rows.truncate(limit);
     }
     rows
 }

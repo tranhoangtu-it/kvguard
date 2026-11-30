@@ -438,6 +438,9 @@ pub struct CheckArgs {
     /// Sort report rows (`turn`, `waste`, or `reuse`).
     #[arg(long, value_enum, default_value_t = CheckSort::Turn)]
     pub sort: CheckSort,
+    /// Cap per-row Markdown/JSON tables to the first N ordered rows while preserving overall totals.
+    #[arg(long, value_name = "N")]
+    pub limit: Option<usize>,
     /// Only list busted turns in Markdown/JSON rows while preserving overall summary totals.
     #[arg(long)]
     pub only_busts: bool,
@@ -494,6 +497,7 @@ impl CheckArgs {
             branch: self.branch.clone(),
             exclude_branch: self.exclude_branch.clone(),
             sort: self.sort,
+            limit: self.limit,
             only_busts: self.only_busts,
             summary_only: self.summary_only,
             heal: self.heal,
@@ -772,6 +776,14 @@ mod tests {
             eb_args.to_options().exclude_branch.as_deref(),
             Some("sub-1")
         );
+
+        let lim_cli = Cli::try_parse_from(["kvguard", "check", "trace.jsonl", "--limit", "5"])
+            .expect("check limit");
+        let Some(Command::Check(l_args)) = lim_cli.command else {
+            panic!("expected check");
+        };
+        assert_eq!(l_args.limit, Some(5));
+        assert_eq!(l_args.to_options().limit, Some(5));
 
         let min_sav_cli = Cli::try_parse_from(["kvguard", "prices", "--min-savings", "0.15"])
             .expect("prices min-savings");

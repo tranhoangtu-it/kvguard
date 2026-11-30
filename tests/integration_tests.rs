@@ -1648,7 +1648,7 @@ fn test_prices_min_savings_pct_and_100_models_breeze_sealion_teuken_eurollm() {
     assert_eq!(all_out.status.code(), Some(0));
     let all_doc: Value = serde_json::from_slice(&all_out.stdout).expect("valid all prices json");
     let all_rows = all_doc["models"].as_array().expect("models array");
-    assert_eq!(all_rows.len(), 136);
+    assert_eq!(all_rows.len(), 140);
 
     for (pattern, expected_in, expected_read) in [
         ("breeze-2", 0.09_f64, 0.0225_f64),
@@ -1790,7 +1790,7 @@ fn test_prices_breakeven_sort_and_gemma_qwq_cogito_marin_pricing() {
     assert_eq!(sorted.status.code(), Some(0));
     let sorted_doc: Value = serde_json::from_slice(&sorted.stdout).expect("valid breakeven json");
     let sorted_rows = sorted_doc["models"].as_array().expect("models array");
-    assert_eq!(sorted_rows.len(), 136);
+    assert_eq!(sorted_rows.len(), 140);
     let bes: Vec<f64> = sorted_rows
         .iter()
         .map(|r| {
@@ -1815,7 +1815,7 @@ fn test_prices_breakeven_sort_and_gemma_qwq_cogito_marin_pricing() {
     assert_eq!(zero_only.status.code(), Some(0));
     let zero_doc: Value = serde_json::from_slice(&zero_only.stdout).expect("valid zero-be json");
     let zero_rows = zero_doc["models"].as_array().expect("models array");
-    assert!(zero_rows.len() < 136);
+    assert!(zero_rows.len() < 140);
     assert!(
         zero_rows
             .iter()
@@ -1931,7 +1931,7 @@ fn test_prices_no_write_surcharge_and_kanana_sarashina_plamo_rakuten_pricing() {
     let doc: Value = serde_json::from_slice(&out.stdout).expect("valid no-write-surcharge json");
     let rows = doc["models"].as_array().expect("models array");
     assert!(!rows.is_empty());
-    assert!(rows.len() < 136);
+    assert!(rows.len() < 140);
     assert!(
         rows.iter()
             .all(|r| r["cache_write"].as_f64().unwrap() <= r["input"].as_f64().unwrap() + 1e-12)
@@ -2034,7 +2034,7 @@ fn test_prices_builtin_only_and_seal_tigerbot_aquila_bluelm_pricing() {
     assert_eq!(out.status.code(), Some(0));
     let doc: Value = serde_json::from_slice(&out.stdout).expect("valid builtin-only json");
     let rows = doc["models"].as_array().expect("models array");
-    assert_eq!(rows.len(), 136);
+    assert_eq!(rows.len(), 140);
     assert!(rows.iter().all(|r| r["override"] == false));
     assert!(rows.iter().all(|r| r["pattern"] != "my-w37-override"));
 
@@ -2181,4 +2181,53 @@ fn test_wave40_new_models_and_check_exclude_branch() {
         .output()
         .expect("check --exclude-branch MAIN");
     assert_eq!(excluded_all.status.code(), Some(2));
+}
+
+#[test]
+fn test_wave41_140_models_and_check_limit() {
+    for (pattern, expected_in, expected_read) in [
+        ("granite-vision", 0.18_f64, 0.045_f64),
+        ("voxtral-small", 0.10_f64, 0.025_f64),
+        ("liquid-lfm2", 0.08_f64, 0.02_f64),
+        ("ernie-x1", 0.28_f64, 0.07_f64),
+    ] {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+            .args(["prices", "--filter", pattern, "--require-match", "--json"])
+            .output()
+            .expect("prices new wave41 model");
+        assert_eq!(out.status.code(), Some(0));
+        let doc: Value = serde_json::from_slice(&out.stdout).expect("valid wave41 model json");
+        let rows = doc["models"].as_array().expect("models array");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["pattern"], pattern);
+        assert!((rows[0]["input"].as_f64().unwrap() - expected_in).abs() < 1e-9);
+        assert!((rows[0]["cache_read"].as_f64().unwrap() - expected_read).abs() < 1e-9);
+    }
+
+    let dir = fixture("history-mutation");
+    let limited = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args([
+            "check",
+            &dir.join("turn-*.json").display().to_string(),
+            "--limit",
+            "1",
+            "--json",
+        ])
+        .output()
+        .expect("check --limit 1");
+    assert_eq!(limited.status.code(), Some(0));
+    let doc: Value = serde_json::from_slice(&limited.stdout).expect("valid limited check json");
+    assert_eq!(doc["requests"], 3);
+    assert_eq!(doc["rows"].as_array().expect("rows array").len(), 1);
+
+    let zero_limit = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args([
+            "check",
+            &dir.join("turn-*.json").display().to_string(),
+            "--limit",
+            "0",
+        ])
+        .output()
+        .expect("check --limit 0");
+    assert_eq!(zero_limit.status.code(), Some(2));
 }
