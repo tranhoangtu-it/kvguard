@@ -51,6 +51,8 @@ pub struct CheckOptions {
     pub exclude_model: Option<String>,
     /// Keep only rows belonging to this session-tree branch label (case-insensitive).
     pub branch: Option<String>,
+    /// Exclude rows belonging to this session-tree branch label (case-insensitive).
+    pub exclude_branch: Option<String>,
     /// Sort per-row output (`turn`, `waste`, or `reuse`).
     pub sort: CheckSort,
     /// Only include busted turns in per-row Markdown/JSON tables while preserving totals.
@@ -251,6 +253,17 @@ pub fn run_check(opts: &CheckOptions) -> Result<CheckReport> {
         rows.retain(|r| r.branch.eq_ignore_ascii_case(branch));
         if rows.is_empty() {
             bail!("no requests matched --branch {branch:?}");
+        }
+    }
+    if let Some(excluded) = opts
+        .exclude_branch
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        rows.retain(|r| !r.branch.eq_ignore_ascii_case(excluded));
+        if rows.is_empty() {
+            bail!("all requests excluded by --exclude-branch {excluded:?}");
         }
     }
     Ok(CheckReport { rows })

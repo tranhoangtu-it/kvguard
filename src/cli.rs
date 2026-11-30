@@ -432,6 +432,9 @@ pub struct CheckArgs {
     /// Keep only turns belonging to this branch label after session tree lineage is built.
     #[arg(long, value_name = "LABEL")]
     pub branch: Option<String>,
+    /// Exclude turns belonging to this branch label after session tree lineage is built.
+    #[arg(long, value_name = "LABEL")]
+    pub exclude_branch: Option<String>,
     /// Sort report rows (`turn`, `waste`, or `reuse`).
     #[arg(long, value_enum, default_value_t = CheckSort::Turn)]
     pub sort: CheckSort,
@@ -489,6 +492,7 @@ impl CheckArgs {
             model: self.model.clone(),
             exclude_model: self.exclude_model.clone(),
             branch: self.branch.clone(),
+            exclude_branch: self.exclude_branch.clone(),
             sort: self.sort,
             only_busts: self.only_busts,
             summary_only: self.summary_only,
@@ -751,6 +755,23 @@ mod tests {
         };
         assert_eq!(b_args.branch.as_deref(), Some("main"));
         assert_eq!(b_args.to_options().branch.as_deref(), Some("main"));
+
+        let ex_branch_cli = Cli::try_parse_from([
+            "kvguard",
+            "check",
+            "trace.jsonl",
+            "--exclude-branch",
+            "sub-1",
+        ])
+        .expect("check exclude-branch");
+        let Some(Command::Check(eb_args)) = ex_branch_cli.command else {
+            panic!("expected check");
+        };
+        assert_eq!(eb_args.exclude_branch.as_deref(), Some("sub-1"));
+        assert_eq!(
+            eb_args.to_options().exclude_branch.as_deref(),
+            Some("sub-1")
+        );
 
         let min_sav_cli = Cli::try_parse_from(["kvguard", "prices", "--min-savings", "0.15"])
             .expect("prices min-savings");

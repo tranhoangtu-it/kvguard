@@ -216,6 +216,10 @@ const PRICE_TABLE: &[(&str, Price)] = &[
     ("ovis2-34b", openai(0.35, 0.0875)),
     ("zamba2-7b", openai(0.12, 0.03)),
     ("hymba-1.5b", openai(0.06, 0.015)),
+    ("granite-4-tiny", openai(0.08, 0.02)),
+    ("glm-4.6", openai(0.60, 0.15)),
+    ("minimax-m2", openai(0.30, 0.075)),
+    ("pixtral-12b", openai(0.15, 0.0375)),
 ];
 
 /// Look up a price by model id (case-insensitive substring match).
@@ -358,6 +362,10 @@ mod tests {
         assert_eq!(price_for("ovis2-34b").unwrap().cache_read, 0.0875);
         assert_eq!(price_for("zamba2-7b").unwrap().input, 0.12);
         assert_eq!(price_for("hymba-1.5b").unwrap().cache_read, 0.015);
+        assert_eq!(price_for("granite-4-tiny").unwrap().input, 0.08);
+        assert_eq!(price_for("glm-4.6").unwrap().cache_read, 0.15);
+        assert_eq!(price_for("minimax-m2").unwrap().input, 0.30);
+        assert_eq!(price_for("pixtral-12b").unwrap().cache_read, 0.0375);
         assert!(price_for("qwen3-coder-30b").is_none());
     }
 
