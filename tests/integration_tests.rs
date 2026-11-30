@@ -1638,3 +1638,50 @@ fn test_prices_reverse_sort_and_lfm_c4ai_stablelm_athene_pricing() {
     assert!(inputs.windows(2).all(|pair| pair[0] >= pair[1] - 1e-12));
     assert!(inputs[0] >= 15.0);
 }
+
+#[test]
+fn test_prices_min_savings_pct_and_100_models_breeze_sealion_teuken_eurollm() {
+    let all_out = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args(["prices", "--json"])
+        .output()
+        .expect("prices --json all 100 models");
+    assert_eq!(all_out.status.code(), Some(0));
+    let all_doc: Value = serde_json::from_slice(&all_out.stdout).expect("valid all prices json");
+    let all_rows = all_doc["models"].as_array().expect("models array");
+    assert_eq!(all_rows.len(), 100);
+
+    for (pattern, expected_in, expected_read) in [
+        ("breeze-2", 0.09_f64, 0.0225_f64),
+        ("sea-lion-v3", 0.18_f64, 0.045_f64),
+        ("teuken-7b", 0.14_f64, 0.035_f64),
+        ("eurollm-9b", 0.16_f64, 0.04_f64),
+    ] {
+        let row = all_rows
+            .iter()
+            .find(|r| r["pattern"] == pattern)
+            .unwrap_or_else(|| panic!("missing pattern {pattern}"));
+        assert!((row["input"].as_f64().unwrap() - expected_in).abs() < 1e-9);
+        assert!((row["cache_read"].as_f64().unwrap() - expected_read).abs() < 1e-9);
+    }
+
+    let pct_out = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args(["prices", "--min-savings-pct", "85", "--json"])
+        .output()
+        .expect("prices --min-savings-pct 85");
+    assert_eq!(pct_out.status.code(), Some(0));
+    let pct_doc: Value = serde_json::from_slice(&pct_out.stdout).expect("valid pct prices json");
+    let pct_rows = pct_doc["models"].as_array().expect("models array");
+    assert!(!pct_rows.is_empty());
+    assert!(pct_rows.iter().all(|r| {
+        let inp = r["input"].as_f64().unwrap();
+        let read = r["cache_read"].as_f64().unwrap();
+        inp > 0.0 && ((inp - read) / inp * 100.0 + 1e-9) >= 85.0
+    }));
+    assert!(!pct_rows.iter().any(|r| r["pattern"] == "breeze-2"));
+
+    let bad_pct = std::process::Command::new(env!("CARGO_BIN_EXE_kvguard"))
+        .args(["prices", "--min-savings-pct", "101"])
+        .output()
+        .expect("prices --min-savings-pct 101");
+    assert_ne!(bad_pct.status.code(), Some(0));
+}

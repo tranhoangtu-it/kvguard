@@ -212,6 +212,9 @@ pub struct PricesArgs {
     /// Keep only models saving at least this many USD/1M tokens (`input - cache_read`).
     #[arg(long, value_name = "USD")]
     pub min_savings: Option<f64>,
+    /// Keep only models whose cached-read percentage savings (`(input - cache_read) / input * 100`) is at least PCT.
+    #[arg(long, value_name = "PCT")]
+    pub min_savings_pct: Option<f64>,
     /// Keep only models saving at most this many USD/1M tokens (`input - cache_read`).
     #[arg(long, value_name = "USD")]
     pub max_savings: Option<f64>,
@@ -829,5 +832,12 @@ mod tests {
         };
         assert_eq!(rev_args.sort, PricesSort::Input);
         assert!(rev_args.reverse);
+
+        let pct_cli = Cli::try_parse_from(["kvguard", "prices", "--min-savings-pct", "85"])
+            .expect("prices --min-savings-pct");
+        let Some(Command::Prices(pct_args)) = pct_cli.command else {
+            panic!("expected prices");
+        };
+        assert_eq!(pct_args.min_savings_pct, Some(85.0));
     }
 }

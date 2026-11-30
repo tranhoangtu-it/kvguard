@@ -296,6 +296,17 @@ fn print_prices(args: PricesArgs) -> Result<()> {
         |p| p.input - p.cache_read,
     )?;
 
+    if let Some(min_pct) = args.min_savings_pct {
+        if !min_pct.is_finite() || !(0.0..=100.0).contains(&min_pct) {
+            anyhow::bail!(
+                "--min-savings-pct must be a finite percentage in 0..=100, got {min_pct}"
+            );
+        }
+        entries.retain(|(_, p, _)| {
+            p.input > 0.0 && ((p.input - p.cache_read) / p.input * 100.0 + 1e-9) >= min_pct
+        });
+    }
+
     filter_usd_band(
         &mut entries,
         "--min-input",
